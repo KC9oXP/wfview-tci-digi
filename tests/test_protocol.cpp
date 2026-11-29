@@ -256,6 +256,87 @@ static void testTxScopeMonitor()
     CHECK(tx.takeMonitor(mon) == 0.0f);
 }
 
+
+// Decode Baudot codes the way a receiver would, with or without unshift on space.
+static std::string decodeCodes(const std::vector<uint8_t> &codes, bool usos)
+{
+    RttyBaudot::Receiver rx;
+    std::string out;
+    for (uint8_t c : codes)
+    {
+        const char ch = rx.push(c, usos, false);
+        if (ch)
+            out.push_back(ch);
+    }
+    return out;
+}
+
+static void testShiftAfterSpace()
+{
+    // On air (SDRangel, USOS off): "TRANSMIT - REPORTS WELCOME" printed as
+    // "TRANSMIT - 430945' 23):9.3". With USOS on, TX sent no LTRS after the space.
+    std::printf("RTTY letters after a figure and a space (receivers with and without USOS)\n");
+    const std::string msg = "TESTING DECODE AND TRANSMIT - REPORTS WELCOME\nGRID EN71AR - ELKHART, IN\nPSE K 599 599 73";
+    const std::string want = msg; // the receiver drops CR and prints LF
+    for (bool txUsos : {true, false})
+    {
+        bool figs = false;
+        const std::vector<uint8_t> codes = RttyBaudot::encode(msg, figs, txUsos, false);
+        for (bool rxUsos : {true, false})
+        {
+            // TX USOS off sends no FIGS after a space, so a USOS receiver prints the
+            // second "599" as letters: that is the setting, not a fault.
+            if (!txUsos && rxUsos)
+                continue;
+            const std::string got = decodeCodes(codes, rxUsos);
+            std::printf("  TX USOS %s, RX USOS %s: %s\n", txUsos ? "on " : "off", rxUsos ? "on " : "off", got == want ? "ok" : ("[" + got + "]").c_str());
+            CHECK(got == want);
+        }
+    }
+    // The extra LTRS goes only where a space follows figures.
+    bool figs = false;
+    CHECK(RttyBaudot::encode("CQ CQ DE KC9OXP", figs, true, false).size() == 17); // 15 + FIGS 9 + LTRS
+    figs = false;
+    CHECK(RttyBaudot::encode("599 599", figs, true, false).size() == 10); // FIGS 599 LTRS sp FIGS 599
+}
+
+static void testFiguresAfterDiddle()
+{
+    // Diddle (LTRS while the buffer is empty) puts the receiver in letters; a figure
+    // typed after the pause must get FIGS again ("5", pause, "9" went out as "5O").
+    std::printf("RTTY figure typed after LTRS diddles\n");
+    RttyConfig cfg;
+    cfg.markHz = 2295.0;
+    cfg.reverse = true;
+    cfg.usos = false;
+    RttyTxSource tx;
+    tx.setConfig(cfg);
+    tx.setLevel(0.5f);
+    tx.setDiddle(true);
+    tx.start(0.3);
+    tx.queueText("TEST 5");
+    RttyDemodulator demod;
+    demod.setConfig(cfg);
+    demod.setSquelch(0.0);
+    std::string got;
+    std::vector<float> stereo(2048 * 2), mono(2048);
+    auto run = [&](int blocks) {
+        for (int i = 0; i < blocks; ++i)
+        {
+            tx.render(stereo.data(), 2048, 2, 48000.0f);
+            for (size_t k = 0; k < 2048; ++k)
+                mono[k] = stereo[k * 2];
+            got += demod.process(mono.data(), mono.size());
+        }
+    };
+    run(40); // "TEST 5" and about a second of diddles
+    tx.queueText("9 73\n");
+    tx.queueTail(0.3);
+    run(40);
+    std::printf("  decoded: [%s]\n", got.c_str());
+    CHECK(got.find("TEST 59 73") != std::string::npos);
+}
+
 int main()
 {
     testParse();
@@ -265,6 +346,8 @@ int main()
     testRttyLoop(true, 0.15);
     testWrongChannelsFails();
     testTxScopeMonitor();
+    testShiftAfterSpace();
+    testFiguresAfterDiddle();
     std::printf(g_fail ? "FAILED: %d\n" : "ALL PASSED\n", g_fail);
     return g_fail ? 1 : 0;
 }

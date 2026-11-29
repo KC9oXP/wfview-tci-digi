@@ -199,6 +199,9 @@ and a **squelch meter**.
 - Any baud and shift (45.45/50/75/100 bd, 170/200/425/850 Hz presets), 1/1.5/2 stop
   bits, USOS, US TTY or ITA2 figures, Reverse. The *Preset* box shows the preset the
   current settings match (or *Choose...* when they match none).
+- Transmit sends LTRS after figures before a space when USOS is on, and FIGS again after
+  diddles, so receivers with or without USOS (SDRangel, fldigi, hardware TUs) print the
+  same text.
 - Mark/space filter demodulator with W7AY optimal ATC and a tone-contrast squelch.
 - *Tones*: the classic high pair (2125/2295 Hz) or centred on 1500 Hz (1415/1585 Hz, as
   fldigi), so RTTY sits in the middle of a narrow data passband.

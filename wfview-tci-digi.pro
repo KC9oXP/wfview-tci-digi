@@ -8,7 +8,7 @@ QT += widgets websockets network
 CONFIG += c++17
 CONFIG -= console
 
-VERSION = 0.9.21
+VERSION = 0.9.22
 DEFINES += APP_VERSION=\\\"$$VERSION\\\"
 
 win32 {

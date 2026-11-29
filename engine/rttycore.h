@@ -93,6 +93,10 @@ public:
     {
         m_diddle = on;
     } // send LTRS while the buffer is empty
+    bool diddle() const
+    {
+        return m_diddle;
+    }
 
     // Queue text to send. Shift state carries across calls.
     void queueText(const std::string &text);

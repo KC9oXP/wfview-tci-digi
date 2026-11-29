@@ -42,6 +42,12 @@ void RttyTxSource::queueText(const std::string &text)
     std::lock_guard<std::mutex> lock(m_mutex);
     for (char ch : text)
     {
+        // With diddle on, an empty buffer sends LTRS, which puts the receiver in letters.
+        // Forget the figures shift then, so the next figure gets its FIGS again (typing
+        // "5", a pause, then "9" went out as "5O"). If no diddle went out yet, the
+        // extra FIGS is harmless.
+        if (m_figs && m_mod.diddle() && m_mod.pending() == 0)
+            m_figs = false;
         const std::vector<uint8_t> codes = RttyBaudot::encode(std::string(1, ch), m_figs, m_cfg.usos, m_cfg.ita2);
         if (codes.empty())
             continue;

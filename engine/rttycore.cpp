@@ -67,9 +67,17 @@ std::vector<uint8_t> RttyBaudot::encode(const std::string &text, bool &figs, boo
         const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(raw)));
         if (c == ' ')
         {
+            // A space after figures: with USOS on, send LTRS first. A receiver with USOS
+            // would drop back to letters on the space anyway, but one without it (SDRangel
+            // by default, some hardware) would stay in figures and print "REPORTS" as
+            // "430945'". The extra LTRS costs one character and leaves both kinds of
+            // receiver in letters; a figure after the space still gets FIGS.
+            if (usos && figs)
+            {
+                out.push_back(kLtrs);
+                figs = false;
+            }
             out.push_back(kSpace);
-            if (usos)
-                figs = false; // receivers running USOS drop back to letters here
             continue;
         }
         const int l = findCode(kLetters, c);
