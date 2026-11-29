@@ -55,6 +55,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDialog>
 #include <QDir>
 #include <QDockWidget>
 #include <QKeyEvent>
@@ -62,6 +63,7 @@
 #include <QFile>
 #include <QHostAddress>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMouseEvent>
 #include <QLabel>
 #include <QPainter>
@@ -1273,6 +1275,118 @@ static QRect boxPixels(QSettings &s, int i, const QImage &img)
     return QRect(p.x, p.y, p.w, p.h);
 }
 
+static void runSstvRedecode()
+{
+    std::printf("\n=== 0.9.23: SSTV kept audio: another mode, Try all modes ===\n");
+    QTemporaryDir tmp;
+    QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("TCI/ConnectOnStart"), false);
+    settings.setValue(QStringLiteral("Station/MyCall"), QStringLiteral("KC9OXP"));
+    settings.setValue(QStringLiteral("Paths/Data"), tmp.filePath(QStringLiteral("data")));
+    settings.setValue(QStringLiteral("SSTV/AutoStart"), false);
+    MainWindow w(&settings);
+    w.resize(1400, 900);
+    w.show();
+    auto *eng = w.findChild<SstvEngine *>();
+    auto *panel = w.findChild<SstvPanel *>();
+    CHECK(eng != nullptr && panel != nullptr);
+    if (!eng || !panel)
+        return;
+    auto *tryAll = panel->findChild<QPushButton *>(QStringLiteral("sstvTryAll"));
+    QComboBox *modeBox = nullptr;
+    for (QComboBox *c : panel->findChildren<QComboBox *>())
+        if (c->count() == sstv::ModeCount && c->itemText(0) == QLatin1String(sstv::info(0).name))
+            modeBox = c; // the receive mode list (the send list shows the seconds too)
+    CHECK(tryAll != nullptr && modeBox != nullptr);
+    if (!tryAll || !modeBox)
+        return;
+    pump(300);
+    CHECK(!eng->canRedecode() && !tryAll->isEnabled());
+
+    // A Robot 36 picture, started by hand as Martin M1 (VIS header skipped).
+    const double fs = 48000.0;
+    const sstv::ModeInfo &m = sstv::info(sstv::Robot36);
+    std::vector<uint32_t> img(size_t(m.width) * m.height);
+    for (int y = 0; y < m.height; ++y)
+        for (int x = 0; x < m.width; ++x)
+            img[size_t(y) * m.width + x] = x < m.width / 2 ? 0xff0000u : 0x0000ffu;
+    SstvEncoder enc;
+    enc.start(sstv::Robot36, img);
+    std::vector<float> a, b(4800);
+    while (!enc.done())
+    {
+        enc.render(b.data(), b.size(), fs);
+        for (float v : b)
+            a.push_back(0.4f * v);
+    }
+    a.insert(a.end(), size_t(2.0 * fs), 0.0f);
+    const size_t start = size_t((0.910 + 0.05) * fs);
+    eng->startManual(sstv::Martin1);
+    CHECK(waitFor([&] { return eng->canRedecode(); }, 3000));
+    for (size_t pos = start; pos < a.size(); pos += 4800)
+    {
+        const size_t n = std::min<size_t>(4800, a.size() - pos);
+        eng->pushAudio(QVector<float>(a.begin() + std::ptrdiff_t(pos), a.begin() + std::ptrdiff_t(pos + n)), float(fs));
+    }
+    CHECK(waitFor([&] { return eng->keptSeconds() > 36.0; }, 20000));
+    std::printf("  kept %.1f s, receiving %s as %s\n",
+                eng->keptSeconds(),
+                eng->receiving() ? "yes" : "no",
+                eng->rxMode() >= 0 ? sstv::info(eng->rxMode()).name : "-");
+    CHECK(waitFor([&] { return tryAll->isEnabled(); }, 2000));
+
+    tryAll->click();
+    QDialog *dlg = nullptr;
+    QListWidget *list = nullptr;
+    CHECK(waitFor(
+        [&]
+        {
+            dlg = panel->findChild<QDialog *>(QStringLiteral("sstvTryDialog"));
+            list = dlg ? dlg->findChild<QListWidget *>(QStringLiteral("sstvTryList")) : nullptr;
+            return dlg && dlg->isVisible() && list && list->count() == sstv::ModeCount;
+        },
+        20000));
+    if (!list)
+        return;
+    std::printf("  first: %s\n", qPrintable(list->item(0)->text().replace(QLatin1Char('\n'), QLatin1String(" | "))));
+    CHECK(list->item(0)->data(Qt::UserRole).toInt() == sstv::Robot36);
+    CHECK(list->item(0)->text().startsWith(QStringLiteral("Best: ")));
+    CHECK(!list->item(0)->icon().isNull());
+    // The best is used: shown as Robot 36, the mode list follows.
+    CHECK(waitFor([&] { return eng->rxMode() == sstv::Robot36 && modeBox->currentData().toInt() == sstv::Robot36; },
+                  5000));
+    const QImage shown = eng->lastImage();
+    CHECK(!shown.isNull() && shown.width() == m.width);
+    if (!shown.isNull())
+    {
+        const QRgb l = shown.pixel(m.width / 4, m.height / 2), r = shown.pixel(3 * m.width / 4, m.height / 2);
+        std::printf("  picture left %d,%d,%d right %d,%d,%d\n", qRed(l), qGreen(l), qBlue(l), qRed(r), qGreen(r), qBlue(r));
+        CHECK(qRed(l) > 180 && qBlue(l) < 80 && qBlue(r) > 180 && qRed(r) < 80);
+    }
+    // Clicking another mode in the list uses it.
+    QListWidgetItem *martin = nullptr;
+    for (int i = 0; i < list->count(); ++i)
+        if (list->item(i)->data(Qt::UserRole).toInt() == sstv::Martin1)
+            martin = list->item(i);
+    CHECK(martin != nullptr);
+    if (martin)
+    {
+        emit list->itemClicked(martin);
+        CHECK(waitFor([&] { return eng->rxMode() == sstv::Martin1; }, 5000));
+    }
+    // Picking a mode in the receive mode list does too.
+    const int ri = modeBox->findData(int(sstv::Robot36));
+    modeBox->setCurrentIndex(ri);
+    emit modeBox->activated(ri);
+    CHECK(waitFor([&] { return eng->rxMode() == sstv::Robot36; }, 5000));
+    // Trying modes shows pictures; it does not fill the folder with them.
+    pump(300);
+    const QStringList files = QDir(AppPaths::sstv()).entryList({QStringLiteral("*.png")});
+    std::printf("  saved files: %d\n", int(files.size()));
+    CHECK(files.isEmpty());
+    dlg->hide();
+}
+
 static void runSstvBoxes()
 {
     std::printf("\n=== 0.9.19: SSTV Custom 1 / Custom 2 boxes ===\n");
@@ -2438,6 +2552,7 @@ int main(int argc, char *argv[])
     runMacroMigration();
     runSquelch();
     runSstvBoxes();
+    runSstvRedecode();
     runWwv();
     runMemories();
     runRsidSideband();

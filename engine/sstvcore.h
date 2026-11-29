@@ -128,6 +128,7 @@ public:
         int dirtyFrom = -1; // image lines [dirtyFrom, dirtyTo) changed
         int dirtyTo = -1;
         bool noVis = false; // started by the sync detector (no VIS header)
+        bool stopped = false; // redecode(): ended at the end of the kept audio (after Stop)
     };
 
     SstvDecoder();
@@ -186,6 +187,22 @@ public:
     // Stop the current picture (keeps what was received).
     void stop();
 
+    // Decoding a manual start again in another mode (0.9.23). From startManual() on the
+    // received audio (as its frequency track) is kept, also after the picture ends or is
+    // stopped, until reset(), the next startManual(), a picture started by a VIS header or by
+    // its sync timing, or kHoldMaxSec after the start.
+    static constexpr double kHoldMaxSec = 600.0;
+    bool canRedecode() const
+    {
+        return m_holdFrom >= 0.0;
+    }
+    double heldSeconds() const; // audio kept so far (up to Stop, if pressed)
+    // Decode the kept audio again in this mode, from where Start was pressed. Not stopped:
+    // the picture carries on with the live audio in the new mode (Events::finished if the
+    // kept audio already holds all of it). After Stop: it ends where Stop was pressed
+    // (Events::stopped, or finished if complete).
+    Events redecode(int mode);
+
     Events process(const float *x, size_t n);
 
     State state() const
@@ -209,11 +226,26 @@ public:
         bool valid = false; // enough lines measured
         int periods = 0; // sync periods decoded
         double syncFraction = 0.0; // share of them whose sync was found
+        double lockedFraction = 0.0; // share found at the locked line phase (not while searching)
         double pixelNoise = 0.0; // rms noise of one pixel, grey levels 0..255
         int r = 0; // RSV readability 1..5
         int v = 0; // RSV video 1..9
     };
     Quality quality() const;
+    struct TryResult
+    {
+        int mode = -1;
+        Quality q;
+        int lines = 0; // image lines decoded
+        double score = 0.0; // q.lockedFraction
+        bool best = false; // the pick (see tryModes)
+        std::vector<uint32_t> image; // info(mode).width * height, 0x00RRGGBB
+    };
+    // Each mode in `modes` (every mode if empty) decoded from the kept audio, ranked by the
+    // share of lines whose sync sat at the locked line phase; best first. A mode whose line
+    // period is a whole multiple of the real one (Robot 72 on Robot 36) scores as high as the
+    // right one, so among scores within 0.05 of the top the shortest line period is the pick.
+    std::vector<TryResult> tryModes(const std::vector<int> &modes = {}) const;
     // Line period found by the slant fit, relative to nominal (1.0 = exact).
     double periodRatio() const;
     double levelDb() const
@@ -232,6 +264,7 @@ public:
 
 private:
     void onBin(Events &ev);
+    void advance(Events &ev, double avail); // decode the sync periods fully received by avail
     void begin(int mode, double t0, Events &ev, bool periodStart = false);
     float val(double t) const; // offset-corrected frequency, clipped to 1000..2500
     void detectPulse(float rawHz, Events &ev);
@@ -273,6 +306,10 @@ private:
     bool m_phaseLocked = false; // manual start: line phase confirmed by agreeing syncs
     int m_wideAgree = 0; // manual start: wide-search hits in a row at the same phase
     int m_syncHits = 0; // syncs found in this picture (for the report)
+    int m_lockedHits = 0; // of them, found by the narrow search at a known line phase
+    double m_avail = 0.0; // newest track sample measureSync may use (m_now, or the end of kept audio)
+    double m_holdFrom = -1.0; // kept audio: absolute index where Start was pressed, -1 = none
+    double m_holdEnd = -1.0; // where Stop was pressed, -1 = still live
     double m_noiseSq = 0.0; // pixel-mean deviations on the sync pulses, squared, Hz^2
     double m_noiseDf = 0.0; // their degrees of freedom
     std::vector<std::pair<int, double>> m_syncs; // period, absolute sync start

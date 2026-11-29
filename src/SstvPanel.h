@@ -7,6 +7,8 @@
 //   Answer / Report / Thanks / 73 / Test / Custom, each editable; {MYCALL}
 //   {CALL} {RST} {GRID} {DATE} {TIME}), optional timestamp, preview,
 //   Send / Abort, level and progress
+//   0.9.23: after Start now the audio is kept: picking another mode decodes it again in that
+//   mode, and Try all modes decodes it in every mode (results best first, click one to use it)
 //   Custom 1 / Custom 2 boxes (0.9.19): text (same placeholders) or a picture, anywhere on the
 //   picture; dragged and resized on the preview, one remembered layout (SSTV/Box1/*, SSTV/Box2/*)
 
@@ -18,6 +20,8 @@
 class ImageView;
 class QButtonGroup;
 class QDateTime;
+class QDialog;
+struct SstvTryResult;
 class QTimer;
 class QCheckBox;
 class QComboBox;
@@ -68,6 +72,7 @@ private:
     void showMsgChoice(int id);
     QString fillText(QString text, const QDateTime &utc) const;
     void addThumb(const QString &path, const QImage &img);
+    void showTryResults(const QVector<SstvTryResult> &results, double keptSec);
     void updateMarkers();
     // Custom boxes
     QWidget *buildBoxes();
@@ -93,6 +98,10 @@ private:
     QLabel *m_offsetInfo = nullptr;
     QPushButton *m_startNow = nullptr;
     QPushButton *m_stop = nullptr;
+    QPushButton *m_tryAll = nullptr;
+    QDialog *m_tryDlg = nullptr;
+    QListWidget *m_tryList = nullptr;
+    QLabel *m_tryInfo = nullptr;
     QPushButton *m_save = nullptr;
     QLabel *m_status = nullptr;
     QLabel *m_level = nullptr;

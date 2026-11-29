@@ -66,11 +66,80 @@ void SstvDecoderWorker::pushAudio(QVector<float> mono, float sampleRate)
         emit imageUpdated(snapshot(), m_dec.linesDone(), m_dec.periodRatio());
     }
     if (!m_statsTimer.isValid() || m_statsTimer.elapsed() > 200)
+        emitStats();
+}
+
+void SstvDecoderWorker::emitStats()
+{
+    m_statsTimer.restart();
+    emit statsUpdated(m_dec.levelDb(),
+                      m_dec.lastHz(),
+                      m_dec.state() == SstvDecoder::State::Receiving,
+                      m_dec.offsetHz(),
+                      m_dec.canRedecode() ? m_dec.heldSeconds() : -1.0);
+}
+
+static QImage toQImage(const std::vector<uint32_t> &src, int w, int h)
+{
+    if (w <= 0 || h <= 0 || src.size() < size_t(w) * size_t(h))
+        return QImage();
+    QImage img(w, h, QImage::Format_RGB32);
+    for (int y = 0; y < h; ++y)
     {
-        m_statsTimer.restart();
-        emit statsUpdated(
-            m_dec.levelDb(), m_dec.lastHz(), m_dec.state() == SstvDecoder::State::Receiving, m_dec.offsetHz());
+        auto *row = reinterpret_cast<uint32_t *>(img.scanLine(y));
+        for (int x = 0; x < w; ++x)
+            row[x] = 0xff000000u | (src[size_t(y) * size_t(w) + size_t(x)] & 0x00ffffffu);
     }
+    return img;
+}
+
+void SstvDecoderWorker::redecode(int mode)
+{
+    if (!m_dec.canRedecode())
+    {
+        emitStats();
+        return;
+    }
+    const SstvDecoder::Events ev = m_dec.redecode(mode);
+    const SstvDecoder::Quality q = m_dec.quality();
+    const bool live = m_dec.state() == SstvDecoder::State::Receiving;
+    emit redecoded(snapshot(),
+                   m_dec.mode(),
+                   m_dec.linesDone(),
+                   live,
+                   ev.finished,
+                   q.valid ? q.r : 0,
+                   q.valid ? q.v : 0,
+                   q.syncFraction,
+                   q.pixelNoise,
+                   q.lockedFraction,
+                   m_dec.heldSeconds());
+    m_pending = false;
+    m_updateTimer.restart();
+    emitStats();
+}
+
+void SstvDecoderWorker::tryAll()
+{
+    QVector<SstvTryResult> out;
+    const double kept = m_dec.canRedecode() ? m_dec.heldSeconds() : -1.0;
+    for (const SstvDecoder::TryResult &t : m_dec.tryModes())
+    {
+        SstvTryResult r;
+        r.mode = t.mode;
+        r.score = t.score;
+        r.syncFraction = t.q.syncFraction;
+        r.lines = t.lines;
+        r.height = sstv::info(t.mode).height;
+        r.r = t.q.valid ? t.q.r : 0;
+        r.v = t.q.valid ? t.q.v : 0;
+        r.best = t.best;
+        r.image = toQImage(t.image, sstv::info(t.mode).width, r.height);
+        out.push_back(r);
+    }
+    emit tryAllDone(out, kept);
+    if (!out.isEmpty() && out.front().best)
+        redecode(out.front().mode);
 }
 
 void SstvDecoderWorker::setParams(bool autoSlant, double slantPpm, double offsetHz, bool autoOffset, bool autoStart)
@@ -91,6 +160,7 @@ void SstvDecoderWorker::startManual(int mode)
 {
     m_dec.startManual(mode);
     emit imageStarted(mode, false);
+    emitStats();
 }
 
 void SstvDecoderWorker::stopImage()
@@ -107,11 +177,13 @@ void SstvDecoderWorker::stopImage()
                        q.valid ? q.v : 0,
                        q.syncFraction,
                        q.pixelNoise);
+    emitStats();
 }
 
 void SstvDecoderWorker::resetDecoder()
 {
     m_dec.reset();
+    emitStats();
 }
 
 // ---------------------------------------------------------------------------
@@ -123,6 +195,8 @@ SstvEngine::SstvEngine(QObject *parent)
 {
     setDecodeOnSend(true);
     qRegisterMetaType<QVector<float>>("QVector<float>");
+    qRegisterMetaType<SstvTryResult>("SstvTryResult");
+    qRegisterMetaType<QVector<SstvTryResult>>("QVector<SstvTryResult>");
     m_carrierHz = 1900.0;
     m_thread = new QThread(this);
     m_thread->setObjectName(QStringLiteral("sstvDecoder"));
@@ -215,14 +289,93 @@ SstvEngine::SstvEngine(QObject *parent)
     connect(m_worker,
             &SstvDecoderWorker::statsUpdated,
             this,
-            [this](double db, double hz, bool receiving, double offset)
+            [this](double db, double hz, bool receiving, double offset, double kept)
             {
                 m_levelDb = db;
                 m_hz = hz;
                 m_totalOffset = offset;
+                m_keptSec = kept;
                 if (!receiving && m_receiving)
                     m_receiving = false;
                 emit statsChanged();
+            });
+    connect(m_worker,
+            &SstvDecoderWorker::redecoded,
+            this,
+            [this](const QImage &img,
+                   int mode,
+                   int lines,
+                   bool live,
+                   bool complete,
+                   int r,
+                   int v,
+                   double syncs,
+                   double noise,
+                   double locked,
+                   double kept)
+            {
+                if (mode < 0)
+                    return;
+                m_receiving = live;
+                m_rxMode = mode;
+                m_img = img;
+                m_keptSec = kept;
+                const QString name = QLatin1String(sstv::info(mode).name);
+                const int h = sstv::info(mode).height;
+                emit imageUpdated(img, lines);
+                emit redecoded(mode);
+                if (live)
+                {
+                    setStatus(tr("Decoding again as %1 from where Start now was pressed: line %2 of %3, "
+                                 "carrying on with the live audio...")
+                                  .arg(name)
+                                  .arg(lines)
+                                  .arg(h));
+                    emit logLine(tr("[SSTV] decoding the kept audio again as %1 (%2 s), carrying on live\n")
+                                     .arg(name)
+                                     .arg(qRound(kept)));
+                    return;
+                }
+                if (r > 0 && v > 0)
+                {
+                    m_report.valid = true;
+                    m_report.mode = mode;
+                    m_report.lines = lines;
+                    m_report.r = r;
+                    m_report.v = v;
+                    m_report.syncFraction = syncs;
+                    m_report.pixelNoise = noise;
+                    m_report.at = QDateTime::currentDateTimeUtc();
+                    emit reportReady();
+                }
+                // Shown, not saved: trying modes on one recording should not fill the folder.
+                setStatus(tr("Decoded again as %1 from the kept audio (%2 s): %3 of %4 lines%5, %6% of the syncs "
+                             "at a steady line timing. Save keeps it.")
+                              .arg(name)
+                              .arg(qRound(kept))
+                              .arg(lines)
+                              .arg(h)
+                              .arg(complete ? QString() : tr(" (to where Stop was pressed)"))
+                              .arg(qRound(locked * 100.0)));
+                emit logLine(tr("[SSTV] decoded the kept audio again as %1: %2 of %3 lines, %4% locked syncs\n")
+                                 .arg(name)
+                                 .arg(lines)
+                                 .arg(h)
+                                 .arg(qRound(locked * 100.0)));
+            });
+    connect(m_worker,
+            &SstvDecoderWorker::tryAllDone,
+            this,
+            [this](const QVector<SstvTryResult> &results, double kept)
+            {
+                m_tryingAll = false;
+                if (results.isEmpty())
+                    setStatus(tr("Nothing kept to try: press Start now first (the audio is kept from there)."));
+                else if (!results.front().best)
+                    setStatus(tr("Tried %1 modes on %2 s of audio: no mode found steady syncs.")
+                                  .arg(results.size())
+                                  .arg(qRound(kept)));
+                emit tryAllDone(results, kept);
             });
     m_thread->start(QThread::LowPriority);
     applyConfig();
@@ -375,6 +528,28 @@ void SstvEngine::startManual(int mode)
 void SstvEngine::stopImage()
 {
     QMetaObject::invokeMethod(m_worker, "stopImage", Qt::QueuedConnection);
+}
+
+void SstvEngine::redecode(int mode)
+{
+    mode = std::clamp(mode, 0, int(sstv::ModeCount) - 1);
+    if (!canRedecode())
+        return;
+    QMetaObject::invokeMethod(m_worker, "redecode", Qt::QueuedConnection, Q_ARG(int, mode));
+}
+
+void SstvEngine::tryAllModes()
+{
+    if (m_tryingAll)
+        return;
+    if (!canRedecode())
+    {
+        setStatus(tr("Nothing kept to try: press Start now first (the audio is kept from there)."));
+        return;
+    }
+    m_tryingAll = true;
+    setStatus(tr("Trying all %1 modes on %2 s of kept audio...").arg(int(sstv::ModeCount)).arg(qRound(keptSeconds())));
+    QMetaObject::invokeMethod(m_worker, "tryAll", Qt::QueuedConnection);
 }
 
 QImage SstvEngine::fitToMode(const QImage &img, int mode)

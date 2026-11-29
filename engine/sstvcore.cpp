@@ -202,6 +202,8 @@ void SstvDecoder::reset()
     m_periodsDone = 0;
     m_pulses.clear();
     m_inPulse = false;
+    m_holdFrom = -1.0;
+    m_holdEnd = -1.0;
 }
 
 int SstvDecoder::width() const
@@ -221,6 +223,7 @@ SstvDecoder::Quality SstvDecoder::quality() const
         return q;
     q.periods = m_periodsDone;
     q.syncFraction = m_periodsDone > 0 ? std::min(1.0, double(m_syncHits) / m_periodsDone) : 0.0;
+    q.lockedFraction = m_periodsDone > 0 ? std::min(1.0, double(m_lockedHits) / m_periodsDone) : 0.0;
     q.pixelNoise = m_noiseDf > 0 ? std::sqrt(m_noiseSq / m_noiseDf) * 255.0 / (kWhiteHz - kBlackHz) : 999.0;
     q.r = rsvReadability(q.syncFraction);
     q.v = m_noiseDf >= 20 ? rsvVideo(q.pixelNoise) : 1;
@@ -283,6 +286,13 @@ void SstvDecoder::trimTrack()
         keepFrom = m_now - kIdleKeepSec * m_rate;
     else
         keepFrom = m_t0 - 1.0 * m_rate;
+    if (m_holdFrom >= 0.0)
+    {
+        if (m_state == State::Idle && m_now - m_holdFrom > kHoldMaxSec * m_rate)
+            m_holdFrom = m_holdEnd = -1.0; // kept long enough
+        else
+            keepFrom = std::min(keepFrom, m_holdFrom - 0.1 * m_rate);
+    }
     const double drop = std::floor(keepFrom - m_base);
     if (drop > 4096)
     {
@@ -332,12 +342,20 @@ SstvDecoder::Events SstvDecoder::process(const float *x, size_t n)
         m_lastHz = m_tmp.back().hz;
     }
 
+    advance(ev, m_now);
+    trimTrack();
+    return ev;
+}
+
+void SstvDecoder::advance(Events &ev, double avail)
+{
+    m_avail = avail;
     if (m_state == State::Receiving)
     {
         const ModeInfo &m = info(m_mode);
         const int periods = m.periods();
         const double margin = (m.syncMs + 12.0) * m_rate / 1000.0;
-        while (m_periodsDone < periods && m_now >= m_t0 + (m_periodsDone + 1) * m_period + margin)
+        while (m_periodsDone < periods && avail >= m_t0 + (m_periodsDone + 1) * m_period + margin)
         {
             const int p = m_periodsDone;
             measureSync(p);
@@ -362,8 +380,6 @@ SstvDecoder::Events SstvDecoder::process(const float *x, size_t n)
             ev.finished = true;
         }
     }
-    trimTrack();
-    return ev;
 }
 
 void SstvDecoder::onBin(Events &ev)
@@ -460,6 +476,7 @@ void SstvDecoder::onBin(Events &ev)
         ev.finished = true; // a new picture interrupts the old one
     m_bins.clear();
     m_binStarts.clear();
+    m_holdFrom = m_holdEnd = -1.0; // a picture with its own start: the kept manual audio goes
     begin(mode, t0, ev);
 }
 
@@ -477,6 +494,7 @@ void SstvDecoder::begin(int mode, double t0, Events &ev, bool periodStart)
     m_phaseLocked = false;
     m_wideAgree = 0;
     m_syncHits = 0;
+    m_lockedHits = 0;
     m_noiseSq = 0.0;
     m_noiseDf = 0.0;
     m_syncs.clear();
@@ -607,6 +625,7 @@ void SstvDecoder::trySyncStart(Events &ev)
     const double t0 = bestFirst - syncOffsetMs(bestMode) * m_rate / 1000.0;
     m_bins.clear();
     m_binStarts.clear();
+    m_holdFrom = m_holdEnd = -1.0;
     begin(bestMode, t0, ev, true);
     ev.noVis = true;
 }
@@ -614,6 +633,8 @@ void SstvDecoder::trySyncStart(Events &ev)
 void SstvDecoder::startManual(int mode)
 {
     Events ev;
+    m_holdFrom = m_now;
+    m_holdEnd = -1.0;
     begin(std::clamp(mode, 0, int(ModeCount) - 1), m_now, ev);
     m_manual = true;
     m_phaseLocked = false;
@@ -622,7 +643,95 @@ void SstvDecoder::startManual(int mode)
 
 void SstvDecoder::stop()
 {
+    if (m_state == State::Receiving && m_manual && m_holdFrom >= 0.0 && m_holdEnd < 0.0)
+        m_holdEnd = m_now;
     m_state = State::Idle;
+}
+
+double SstvDecoder::heldSeconds() const
+{
+    if (m_holdFrom < 0.0)
+        return 0.0;
+    return ((m_holdEnd >= 0.0 ? m_holdEnd : m_now) - m_holdFrom) / m_rate;
+}
+
+SstvDecoder::Events SstvDecoder::redecode(int mode)
+{
+    Events ev;
+    if (m_holdFrom < 0.0)
+        return ev;
+    const double from = m_holdFrom, end = m_holdEnd;
+    m_bins.clear();
+    m_binStarts.clear();
+    begin(std::clamp(mode, 0, int(ModeCount) - 1), from, ev);
+    m_manual = true;
+    m_phaseLocked = false;
+    m_wideAgree = 0;
+    advance(ev, end >= 0.0 ? end : m_now);
+    if (end >= 0.0 && m_state == State::Receiving)
+    {
+        m_state = State::Idle; // after Stop: the kept audio ends there
+        ev.stopped = true;
+    }
+    return ev;
+}
+
+std::vector<SstvDecoder::TryResult> SstvDecoder::tryModes(const std::vector<int> &modes) const
+{
+    std::vector<TryResult> out;
+    if (m_holdFrom < 0.0)
+        return out;
+    std::vector<int> list = modes;
+    if (list.empty())
+        for (int i = 0; i < ModeCount; ++i)
+            list.push_back(i);
+    const double end = m_holdEnd >= 0.0 ? m_holdEnd : m_now;
+    for (int mode : list)
+    {
+        if (mode < 0 || mode >= ModeCount)
+            continue;
+        // A copy that sees only the kept audio, ending where it ends (or at this mode's length).
+        SstvDecoder d;
+        d.m_fs = m_fs;
+        d.m_rate = m_rate;
+        d.m_slantPpm = m_slantPpm;
+        d.m_autoSlant = m_autoSlant;
+        d.m_manualOff = m_manualOff;
+        d.m_autoOff = m_autoOff;
+        d.m_autoOffOn = m_autoOffOn;
+        d.m_autoStart = false;
+        const double stopAt = std::min(end, m_holdFrom + (imageSeconds(mode) + 2.0) * m_rate);
+        const double i0 = std::max(0.0, std::floor(m_holdFrom - m_base));
+        const double i1 = std::clamp(std::ceil(stopAt - m_base) + 1.0, i0, double(m_track.size()));
+        d.m_track.assign(m_track.begin() + std::ptrdiff_t(i0), m_track.begin() + std::ptrdiff_t(i1));
+        d.m_base = m_base + i0;
+        d.m_now = m_base + i1;
+        d.m_holdFrom = m_holdFrom;
+        d.m_holdEnd = stopAt;
+        d.redecode(mode);
+        TryResult r;
+        r.mode = mode;
+        r.q = d.quality();
+        r.lines = d.linesDone();
+        r.score = r.q.lockedFraction;
+        r.image = d.image();
+        out.push_back(std::move(r));
+    }
+    std::stable_sort(out.begin(), out.end(), [](const TryResult &a, const TryResult &b) { return a.score > b.score; });
+    if (!out.empty() && out.front().score > 0.0)
+    {
+        // Line periods that are whole multiples of the real one lock as well: the shortest
+        // period among the near-best is the real mode.
+        const double top = out.front().score;
+        size_t pick = 0;
+        for (size_t i = 1; i < out.size(); ++i)
+            if (out[i].score >= top - 0.05 && info(out[i].mode).lineMs < info(out[pick].mode).lineMs)
+                pick = i;
+        if (pick != 0)
+            std::rotate(out.begin(), out.begin() + std::ptrdiff_t(pick), out.begin() + std::ptrdiff_t(pick) + 1);
+        out.front().best = true;
+    }
+    return out;
 }
 
 void SstvDecoder::measureSync(int p)
@@ -639,7 +748,7 @@ void SstvDecoder::measureSync(int p)
     double lo = expect - w, hi = expect + w;
     if (wide)
     {
-        hi = std::min(hi, m_now - 2.0 * L - 2.0);
+        hi = std::min(hi, m_avail - 2.0 * L - 2.0);
         lo = hi - m_period;
     }
     const long a = long(std::floor(lo - L));
@@ -696,6 +805,8 @@ void SstvDecoder::measureSync(int p)
             m_syncs.emplace_back(at, double(bestT));
         m_noSyncRun = 0;
         ++m_syncHits;
+        if (!wide)
+            ++m_lockedHits;
         {
             // Pixel noise: the sync is a steady tone, so the spread of pixel-length means over
             // its middle half is exactly the noise a picture pixel gets.

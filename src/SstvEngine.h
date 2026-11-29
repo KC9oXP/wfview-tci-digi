@@ -16,8 +16,25 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QVector>
+
+#include <algorithm>
 
 class QThread;
+
+// One mode tried on the kept audio of a manual start (Try all modes, 0.9.23).
+struct SstvTryResult
+{
+    int mode = -1;
+    double score = 0.0; // share of lines whose sync sat at the locked line phase, 0..1
+    double syncFraction = 0.0;
+    int lines = 0; // image lines decoded
+    int height = 0;
+    int r = 0, v = 0; // RSV digits (0 = too short to say)
+    bool best = false;
+    QImage image;
+};
+Q_DECLARE_METATYPE(SstvTryResult)
 
 class SstvDecoderWorker : public QObject
 {
@@ -30,6 +47,9 @@ public slots:
     void stopImage();
     void resetDecoder();
     void clearAutoOffset();
+    // 0.9.23: the audio kept since Start now, decoded again in another mode / in every mode.
+    void redecode(int mode);
+    void tryAll();
 
 signals:
     void imageStarted(int mode, bool noVis);
@@ -37,10 +57,16 @@ signals:
     // stopped: ended by Stop. r / v: RSV digits measured on this picture (0 = too short to say).
     void imageFinished(QImage img, int mode, int linesDone, bool stopped, int r, int v, double syncFraction,
                        double pixelNoise);
-    void statsUpdated(double levelDb, double hz, bool receiving, double offsetHz);
+    // keptSec: audio kept since Start now (for decoding it again), -1 = none.
+    void statsUpdated(double levelDb, double hz, bool receiving, double offsetHz, double keptSec);
+    // live: still receiving in the new mode; else it ended at once (complete, or at Stop).
+    void redecoded(QImage img, int mode, int linesDone, bool live, bool complete, int r, int v, double syncFraction,
+                   double pixelNoise, double lockedFraction, double keptSec);
+    void tryAllDone(QVector<SstvTryResult> results, double keptSec);
 
 private:
     QImage snapshot() const;
+    void emitStats();
     SstvDecoder m_dec;
     QElapsedTimer m_updateTimer, m_statsTimer;
     bool m_pending = false;
@@ -136,6 +162,21 @@ public:
     {
         return m_report;
     }
+    // 0.9.23: after Start now the audio is kept (also after the picture ends or Stop) so it can
+    // be decoded again in another mode, or in every mode, until Reset, the next Start now, a
+    // picture started by VIS or sync timing, or 10 minutes.
+    bool canRedecode() const
+    {
+        return m_keptSec >= 0.0;
+    }
+    double keptSeconds() const
+    {
+        return std::max(0.0, m_keptSec);
+    }
+    bool tryingAll() const
+    {
+        return m_tryingAll;
+    }
 
     // Scales img to the mode's size (filling it, cropped to fit).
     static QImage fitToMode(const QImage &img, int mode);
@@ -152,6 +193,12 @@ public slots:
     void setTrimOnTx(bool on);
     void startManual(int mode);
     void stopImage();
+    // Decode the kept audio again in this mode (from where Start now was pressed). Still coming
+    // in: it carries on live in the new mode; ended or stopped: shown at once, Save keeps it.
+    void redecode(int mode);
+    // Decode the kept audio in every mode; tryAllDone() has them best first, and the best is
+    // then decoded as with redecode().
+    void tryAllModes();
     // img must already be the mode's size (fitToMode, overlay drawn).
     void sendImage(const QImage &img);
     QString saveImage(const QImage &img, int mode, const QString &note = QString());
@@ -161,6 +208,8 @@ signals:
     void imageUpdated(QImage img, int linesDone);
     void imageSaved(QString path, QImage img);
     void reportReady(); // lastReport() has a new picture's report
+    void redecoded(int mode); // the picture shown was decoded again in this mode
+    void tryAllDone(QVector<SstvTryResult> results, double keptSec);
     void logLine(QString text); // for the session log
 
 protected:
@@ -193,4 +242,6 @@ private:
     double m_levelDb = -120.0;
     double m_hz = 0.0;
     RxReport m_report;
+    double m_keptSec = -1.0;
+    bool m_tryingAll = false;
 };

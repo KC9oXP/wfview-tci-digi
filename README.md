@@ -35,7 +35,7 @@ wfview reaches the radio over LAN or over USB.
 | **Feld Hell** | yes | yes | Painted receive with auto column alignment and 30 minutes of scrollback |
 | **Olivia / Contestia** | yes | yes | All the usual tone/bandwidth settings; interoperates with fldigi |
 | **MT63** | yes | yes | 500 / 1000 / 2000 Hz, short or long interleave (MT63-1KL for net traffic); fldigi's code |
-| **SSTV** | yes | yes | Martin, Scottie, Robot, PD modes; auto start, auto slant, auto offset; send a picture with CQ / answer / report / 73 text, a timestamp and two custom text or picture boxes |
+| **SSTV** | yes | yes | Martin, Scottie, Robot, PD modes; auto start, auto slant, auto offset; decode a manual start again in another mode or try all modes; send a picture with CQ / answer / report / 73 text, a timestamp and two custom text or picture boxes |
 | **AMTOR FEC** | yes | yes | Mode B (SITOR-B style), 100 baud |
 | **WSPR** | yes | yes (beacon) | WSJT-X's decoder; 2-minute slots, TX %, band hopping, finds free offsets, uploads to WSPRnet / PSK Reporter / GridTracker |
 | **NAVTEX** | yes | - | 518 / 490 kHz and SITOR-B on HF |
@@ -300,6 +300,17 @@ and a **squelch meter**.
   start on noise and is not saved.
 - *Start now* searches the whole line for the sync until three agree, and again if it
   loses them.
+- Not sure of the mode (a weak station, no VIS)? After *Start now* the audio is kept,
+  also after the picture ends or *Stop*. Pick another mode in the list and the kept audio
+  is decoded again in that mode, from where *Start now* was pressed: a picture still coming
+  in carries on live in the new mode; one that ended (or was stopped) is shown at once.
+  *Try all modes* decodes the kept audio in every mode and lists them best first, with a
+  thumbnail and the share of lines whose sync sat at a steady line timing; the best is used,
+  and clicking another in the list uses that one. A mode whose line time is a whole
+  multiple of the real one (Robot 72 on a Robot 36 picture) scores almost as high, so the
+  shorter one is picked. Pictures decoded again this way are shown, not saved: *Save* keeps
+  the one you want. The kept audio goes with the next *Start now*, a picture started by its
+  VIS header or sync timing, or after 10 minutes.
 - Tuning: click the middle of the signal on the small waterfall (or drag, or the wheel
   for 1 Hz steps); markers show sync, black and white. *Auto* offset refines it from the
   1900 Hz VIS leader and the 1200 Hz sync pulses.

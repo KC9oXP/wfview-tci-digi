@@ -1,6 +1,6 @@
 // Qt-free tests of the SSTV modem: every mode through encoder -> decoder,
 // with VIS detection, a sound-card clock error (slant), noise, and a manual
-// start without VIS.
+// start without VIS, and (0.9.23) a manual start decoded again in another mode / every mode.
 // Build: g++ -std=c++17 -O2 -Iengine tests/test_sstv.cpp engine/sstvcore.cpp -o test_sstv
 
 #include "audioresampler.h"
@@ -551,12 +551,211 @@ static void txLineTests()
     }
 }
 
+
+// ---------------------------------------------------------------------------
+// 0.9.23: a manual start keeps its audio; decode it again in another mode, or in every mode.
+// ---------------------------------------------------------------------------
+
+// The picture's audio (no gap before it), light-to-heavy noise, at 48 kHz.
+static std::vector<float> pictureAudio(int mode, double noise, unsigned seed, double tailSec = 3.0)
+{
+    const sstv::ModeInfo &m = sstv::info(mode);
+    const double fs = 48000.0;
+    std::vector<float> a(size_t(0.4 * fs), 0.0f);
+    const std::vector<float> sig = encodeAll(mode, testImage(m.width, m.height), fs);
+    a.insert(a.end(), sig.begin(), sig.end());
+    a.insert(a.end(), size_t(tailSec * fs), 0.0f);
+    std::mt19937 rng(seed);
+    std::normal_distribution<float> nd(0.0f, float(noise));
+    for (float &v : a)
+        v = 0.5f * v + nd(rng);
+    return a;
+}
+
+// Started by hand in the first line (VIS header skipped), as runMode(manual) does.
+static constexpr double kManualAt = 0.4 + 0.910 + 0.11;
+
+static void feed(SstvDecoder &dec, const std::vector<float> &a, size_t from, size_t to, bool *finished = nullptr)
+{
+    to = std::min(to, a.size());
+    for (size_t pos = from; pos < to; pos += 1000)
+    {
+        const SstvDecoder::Events ev = dec.process(a.data() + pos, std::min<size_t>(1000, to - pos));
+        if (finished && ev.finished)
+            *finished = true;
+    }
+}
+
+static double pictureError(const SstvDecoder &dec, int mode)
+{
+    const sstv::ModeInfo &m = sstv::info(mode);
+    std::vector<uint32_t> got = dec.image();
+    for (uint32_t &v : got)
+        v &= 0xffffff;
+    return meanError(testImage(m.width, m.height), got, m.width, m.height);
+}
+
+static void redecodeTests()
+{
+    const double fs = 48000.0;
+    const int real = int(sstv::Scottie1);
+    const sstv::ModeInfo &rm = sstv::info(real);
+    const std::vector<float> a = pictureAudio(real, 0.1, 31);
+    const size_t start = size_t(kManualAt * fs);
+
+    std::printf("0.9.23 Re-decode: started in Martin M1, switched to Scottie S1 halfway, carries on live\n");
+    {
+        SstvDecoder dec;
+        dec.setSampleRate(fs);
+        dec.setAutoStart(false);
+        dec.process(a.data(), start);
+        CHECK(!dec.canRedecode());
+        dec.startManual(sstv::Martin1);
+        CHECK(dec.canRedecode());
+        const size_t half = start + size_t(0.5 * sstv::imageSeconds(real) * fs);
+        feed(dec, a, start, half);
+        const SstvDecoder::Events ev = dec.redecode(real);
+        const int linesAtSwitch = dec.linesDone();
+        std::printf("  at the switch: mode %s, %d of %d lines, receiving %d, finished %d\n",
+                    sstv::info(dec.mode()).name, linesAtSwitch, rm.height,
+                    int(dec.state() == SstvDecoder::State::Receiving), int(ev.finished));
+        CHECK(ev.started && !ev.finished && !ev.stopped);
+        CHECK(dec.mode() == real);
+        CHECK(dec.state() == SstvDecoder::State::Receiving);
+        CHECK(linesAtSwitch > rm.height / 2 - 6 && linesAtSwitch <= rm.height / 2 + 1);
+        bool finished = false;
+        feed(dec, a, half, a.size(), &finished);
+        const double err = pictureError(dec, real);
+        std::printf("  end: %d lines, err %.1f, locked syncs %.0f%%\n",
+                    dec.linesDone(), err, dec.quality().lockedFraction * 100.0);
+        CHECK(finished && dec.linesDone() == rm.height);
+        CHECK(err < 20.0);
+        CHECK(dec.quality().lockedFraction > 0.9);
+    }
+
+    std::printf("0.9.23 Re-decode after the picture ended (Robot 36 on a Scottie S1 signal)\n");
+    {
+        SstvDecoder dec;
+        dec.setSampleRate(fs);
+        dec.setAutoStart(false);
+        dec.process(a.data(), start);
+        dec.startManual(sstv::Robot36);
+        bool finished = false;
+        feed(dec, a, start, a.size(), &finished);
+        CHECK(finished);
+        CHECK(dec.state() == SstvDecoder::State::Idle);
+        CHECK(dec.canRedecode());
+        const SstvDecoder::Events ev = dec.redecode(real);
+        const double err = pictureError(dec, real);
+        std::printf("  kept %.0f s; redecoded: started %d finished %d stopped %d, %d lines, err %.1f\n",
+                    dec.heldSeconds(), int(ev.started), int(ev.finished), int(ev.stopped), dec.linesDone(), err);
+        CHECK(ev.started && ev.finished && !ev.stopped);
+        CHECK(dec.linesDone() == rm.height);
+        CHECK(err < 20.0);
+        // And back: the kept audio is still there.
+        const SstvDecoder::Events back = dec.redecode(sstv::Robot36);
+        CHECK(back.finished && dec.mode() == sstv::Robot36 && dec.canRedecode());
+    }
+
+    std::printf("0.9.23 Re-decode after Stop ends where Stop was pressed\n");
+    {
+        SstvDecoder dec;
+        dec.setSampleRate(fs);
+        dec.setAutoStart(false);
+        dec.process(a.data(), start);
+        dec.startManual(sstv::Martin1);
+        const size_t stopAt = start + size_t(50.0 * fs);
+        feed(dec, a, start, stopAt);
+        dec.stop();
+        feed(dec, a, stopAt, stopAt + size_t(20.0 * fs)); // more audio after Stop: not used
+        const SstvDecoder::Events ev = dec.redecode(real);
+        const int expect = int(50.0 / (rm.lineMs / 1000.0));
+        std::printf("  kept %.1f s, %d lines (about %d expected), stopped %d\n",
+                    dec.heldSeconds(), dec.linesDone(), expect, int(ev.stopped));
+        CHECK(std::fabs(dec.heldSeconds() - 50.0) < 0.1);
+        CHECK(ev.stopped && !ev.finished);
+        CHECK(dec.state() == SstvDecoder::State::Idle);
+        CHECK(std::abs(dec.linesDone() - expect) <= 3);
+    }
+
+    std::printf("0.9.23 Kept audio goes with Reset and with a VIS picture\n");
+    {
+        SstvDecoder dec;
+        dec.setSampleRate(fs);
+        dec.process(a.data(), start);
+        dec.startManual(sstv::Martin1);
+        feed(dec, a, start, start + size_t(5.0 * fs));
+        dec.reset();
+        CHECK(!dec.canRedecode());
+        CHECK(dec.redecode(real).started == false);
+        // A VIS header after a manual start: that picture has its own start.
+        const std::vector<float> b = pictureAudio(sstv::Robot36, 0.05, 32);
+        SstvDecoder d2;
+        d2.setSampleRate(fs);
+        d2.process(b.data(), 4800);
+        d2.startManual(sstv::Martin1);
+        d2.stop();
+        CHECK(d2.canRedecode());
+        bool vis = false;
+        for (size_t pos = 4800; pos < b.size() && !vis; pos += 1000)
+            vis = d2.process(b.data() + pos, std::min<size_t>(1000, b.size() - pos)).started;
+        CHECK(vis && d2.mode() == sstv::Robot36);
+        CHECK(!d2.canRedecode());
+    }
+
+    std::printf("0.9.23 Try all modes: the real mode comes first (heavy noise, started in a wrong mode)\n");
+    for (int mode : {int(sstv::Martin1), int(sstv::Martin2), int(sstv::Scottie2), int(sstv::Robot36),
+                     int(sstv::Robot72), int(sstv::PD120)})
+    {
+        const std::vector<float> x = pictureAudio(mode, 0.35, 40 + unsigned(mode));
+        SstvDecoder dec;
+        dec.setSampleRate(fs);
+        dec.setAutoStart(false);
+        dec.process(x.data(), start);
+        dec.startManual(mode == sstv::Martin1 ? sstv::Scottie1 : sstv::Martin1);
+        feed(dec, x, start, x.size());
+        const std::vector<SstvDecoder::TryResult> r = dec.tryModes();
+        std::printf("  %-10s ->", sstv::info(mode).name);
+        for (size_t i = 0; i < 3 && i < r.size(); ++i)
+            std::printf(" %s%s %.0f%%", r[i].best ? "*" : "", sstv::info(r[i].mode).name, r[i].score * 100.0);
+        std::printf("\n");
+        CHECK(r.size() == size_t(sstv::ModeCount));
+        CHECK(r.front().mode == mode && r.front().best);
+        CHECK(r.front().score > 0.8);
+        CHECK(r.front().lines == sstv::info(mode).height);
+        CHECK(r.size() > 1 && !r[1].best);
+        // Trying does not touch the decoder's own picture.
+        CHECK(dec.mode() == (mode == sstv::Martin1 ? int(sstv::Scottie1) : int(sstv::Martin1)));
+    }
+
+    std::printf("0.9.23 Try all modes 15 s into a Scottie S1 picture, and on a chosen list\n");
+    {
+        SstvDecoder dec;
+        dec.setSampleRate(fs);
+        dec.setAutoStart(false);
+        dec.process(a.data(), start);
+        dec.startManual(sstv::PD90);
+        feed(dec, a, start, start + size_t(15.0 * fs));
+        const std::vector<SstvDecoder::TryResult> r = dec.tryModes();
+        std::printf("  best %s %.0f%%, %d lines\n", sstv::info(r.front().mode).name, r.front().score * 100.0,
+                    r.front().lines);
+        CHECK(r.front().mode == real && r.front().best);
+        CHECK(dec.state() == SstvDecoder::State::Receiving && dec.mode() == sstv::PD90); // still live
+        const std::vector<SstvDecoder::TryResult> some = dec.tryModes({int(sstv::Martin1), real});
+        CHECK(some.size() == 2 && some.front().mode == real);
+        SstvDecoder none;
+        none.setSampleRate(fs);
+        CHECK(none.tryModes().empty());
+    }
+}
+
 int main()
 {
     txLineTests();
     referenceTests();
     noVisTests();
     offsetTests();
+    redecodeTests();
 
     std::printf("SSTV loopback, every mode, 300 ppm clock error, light noise\n");
     for (int mode = 0; mode < sstv::ModeCount; ++mode)

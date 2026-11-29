@@ -19,6 +19,8 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -170,6 +172,7 @@ SstvPanel::SstvPanel(SstvEngine *engine, QSettings *settings, QWidget *parent)
                                      ? tr("%1 Hz").arg(qRound(m_sstv->toneHz())) // input level: dBFS meter in the top bar
                                      : QString());
                 m_stop->setEnabled(m_sstv->receiving());
+                m_tryAll->setEnabled(m_sstv->canRedecode() && !m_sstv->tryingAll());
                 updateMarkers();
             });
     // The mode list follows whatever was decoded (VIS or sync timing).
@@ -278,14 +281,24 @@ QWidget *SstvPanel::buildRx()
     for (int i = 0; i < sstv::ModeCount; ++i)
         m_manualMode->addItem(QLatin1String(sstv::info(i).name), i);
     m_manualMode->setToolTip(tr("Mode for Start now, when the VIS header was missed. It changes by itself to the "
-                                "mode of each picture received."));
+                                "mode of each picture received.\nAfter Start now the audio is kept: picking another "
+                                "mode here decodes it again in that mode, from where Start now was pressed (still "
+                                "coming in: it carries on live; ended or stopped: shown at once, Save keeps it)."));
     r1->addWidget(m_manualMode);
     m_startNow = new QPushButton(tr("Start now"));
     m_startNow->setToolTip(tr("Start a picture now in the chosen mode, without waiting for a VIS header."));
     r1->addWidget(m_startNow);
     m_stop = new QPushButton(tr("Stop"));
-    m_stop->setToolTip(tr("End the picture being received (it is saved if a quarter or more came in)."));
+    m_stop->setToolTip(tr("End the picture being received (it is saved as it is). After Start now the audio "
+                          "up to here stays kept for another mode or Try all modes."));
     r1->addWidget(m_stop);
+    m_tryAll = new QPushButton(tr("Try all modes"));
+    m_tryAll->setObjectName(QStringLiteral("sstvTryAll"));
+    m_tryAll->setEnabled(false);
+    m_tryAll->setToolTip(tr("Not sure of the mode (weak station, no VIS)? Decodes the audio kept since Start now "
+                            "in every mode and lists them best first, by how many lines had their sync at a "
+                            "steady timing. The best is used; click another in the list to use that one."));
+    r1->addWidget(m_tryAll);
     m_save = new QPushButton(tr("Save"));
     m_save->setToolTip(tr("Save the picture shown now."));
     r1->addWidget(m_save);
@@ -366,6 +379,38 @@ QWidget *SstvPanel::buildRx()
             this,
             [this]() { m_sstv->startManual(m_manualMode->currentData().toInt()); });
     connect(m_stop, &QPushButton::clicked, m_sstv, &SstvEngine::stopImage);
+    // Picked by hand (not when it follows a received picture): decode the kept audio again.
+    connect(m_manualMode,
+            &QComboBox::activated,
+            this,
+            [this](int i)
+            {
+                if (m_sstv->canRedecode())
+                    m_sstv->redecode(m_manualMode->itemData(i).toInt());
+            });
+    connect(m_tryAll,
+            &QPushButton::clicked,
+            this,
+            [this]()
+            {
+                m_sstv->tryAllModes();
+                m_tryAll->setEnabled(false);
+            });
+    connect(m_sstv, &SstvEngine::tryAllDone, this, &SstvPanel::showTryResults);
+    connect(m_sstv,
+            &SstvEngine::redecoded,
+            this,
+            [this](int mode)
+            {
+                const int i = m_manualMode->findData(mode);
+                if (i >= 0)
+                    m_manualMode->setCurrentIndex(i);
+                for (int k = 0; m_tryList && k < m_tryList->count(); ++k)
+                {
+                    QListWidgetItem *it = m_tryList->item(k);
+                    it->setSelected(it->data(Qt::UserRole).toInt() == mode);
+                }
+            });
     connect(m_save,
             &QPushButton::clicked,
             this,
@@ -891,6 +936,85 @@ void SstvPanel::updateMarkers()
         m_offsetInfo->setText(tr("in use %1%2 Hz").arg(off >= 0 ? QStringLiteral("+") : QString()).arg(qRound(off)));
     else
         m_offsetInfo->clear();
+}
+
+void SstvPanel::showTryResults(const QVector<SstvTryResult> &results, double keptSec)
+{
+    m_tryAll->setEnabled(m_sstv->canRedecode());
+    if (results.isEmpty())
+        return;
+    if (!m_tryDlg)
+    {
+        m_tryDlg = new QDialog(this);
+        m_tryDlg->setObjectName(QStringLiteral("sstvTryDialog"));
+        m_tryDlg->setWindowTitle(tr("SSTV: try all modes"));
+        auto *v = new QVBoxLayout(m_tryDlg);
+        m_tryInfo = new QLabel();
+        m_tryInfo->setWordWrap(true);
+        v->addWidget(m_tryInfo);
+        m_tryList = new QListWidget();
+        m_tryList->setObjectName(QStringLiteral("sstvTryList"));
+        m_tryList->setViewMode(QListView::IconMode);
+        m_tryList->setIconSize(QSize(160, 120));
+        m_tryList->setGridSize(QSize(190, 175));
+        m_tryList->setResizeMode(QListView::Adjust);
+        m_tryList->setMovement(QListView::Static);
+        m_tryList->setWordWrap(true);
+        m_tryList->setSelectionMode(QAbstractItemView::SingleSelection);
+        m_tryList->setToolTip(tr("Click a mode to decode the kept audio in it (shown on the left; Save keeps it)."));
+        v->addWidget(m_tryList, 1);
+        auto *bb = new QDialogButtonBox(QDialogButtonBox::Close);
+        v->addWidget(bb);
+        connect(bb, &QDialogButtonBox::rejected, m_tryDlg, &QDialog::hide);
+        connect(m_tryList,
+                &QListWidget::itemClicked,
+                this,
+                [this](QListWidgetItem *it) { m_sstv->redecode(it->data(Qt::UserRole).toInt()); });
+        m_tryDlg->resize(840, 620);
+    }
+    m_tryList->clear();
+    QString bestName;
+    for (const SstvTryResult &r : results)
+    {
+        const QString name = QLatin1String(sstv::info(r.mode).name);
+        if (r.best)
+            bestName = name;
+        // Shown at 4:3, as received pictures are.
+        QPixmap px;
+        if (!r.image.isNull())
+            px = QPixmap::fromImage(r.image.scaled(160, 120, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+        QString text = tr("%1%2\n%3% steady syncs\n%4 of %5 lines")
+                           .arg(r.best ? tr("Best: ") : QString(), name)
+                           .arg(qRound(r.score * 100.0))
+                           .arg(r.lines)
+                           .arg(r.height);
+        auto *it = new QListWidgetItem(QIcon(px), text);
+        it->setData(Qt::UserRole, r.mode);
+        it->setToolTip(tr("%1: %2% of the lines had their sync at the locked line timing (%3% found anywhere)%4")
+                           .arg(name)
+                           .arg(qRound(r.score * 100.0))
+                           .arg(qRound(r.syncFraction * 100.0))
+                           .arg(r.r > 0 ? tr(", RSV %1 %2 without S").arg(r.r).arg(r.v) : QString()));
+        if (r.best)
+        {
+            QFont f = it->font();
+            f.setBold(true);
+            it->setFont(f);
+        }
+        m_tryList->addItem(it);
+    }
+    m_tryInfo->setText(
+        bestName.isEmpty()
+            ? tr("%1 s of kept audio tried in every mode: none had steady syncs (no SSTV picture, or too weak). "
+                 "Click a mode to look at it anyway.")
+                  .arg(qRound(keptSec))
+            : tr("%1 s of kept audio tried in every mode, best first: <b>%2</b> is used. A mode whose line time is a "
+                 "whole multiple of the real one (Robot 72 on a Robot 36 picture) can score almost as high; the "
+                 "shorter one is picked. Click another to use it.")
+                  .arg(qRound(keptSec))
+                  .arg(bestName));
+    m_tryDlg->show();
+    m_tryDlg->raise();
 }
 
 void SstvPanel::sync()
