@@ -59,12 +59,12 @@ int main()
         const Result r = parseQrz(xml);
         CHECK(r.found);
         CHECK(r.call == "KD8PE");
-        CHECK(r.name == "Herman C");
+        CHECK(r.name == "Herman C Mccreary");
         CHECK(r.qth == "London, KY");
         CHECK(r.grid == "EM87ab");
         CHECK(r.session == "abc");
     }
-    std::printf("QRZ: nickname wins, DX country, entities\n");
+    std::printf("QRZ: full name over the nickname, DX country, entities\n");
     {
         const std::string xml = "<QRZDatabase><Callsign><call>g4abc</call><fname>JOHN</fname><nickname>Jack</nickname>"
                                 "<addr2>St Albans &amp; District</addr2><country>England</country></Callsign>"
@@ -72,7 +72,7 @@ int main()
                                 "record.</Message></Session></QRZDatabase>";
         const Result r = parseQrz(xml);
         CHECK(r.found && r.call == "G4ABC");
-        CHECK(r.name == "Jack");
+        CHECK(r.name == "John"); // no last name in this record: first name, not the nickname
         CHECK(r.qth == "St Albans & District, England");
         CHECK(r.grid.empty());
         CHECK(r.message.find("subscription") != std::string::npos);
@@ -81,6 +81,22 @@ int main()
         const Result r = parseQrz("<QRZDatabase><Session><Error>Not found: g1srdd</Error><Key>k</Key></Session>"
                                   "</QRZDatabase>");
         CHECK(!r.found && !r.sessionBad && !r.loginFailed && r.error == "Not found: g1srdd");
+    }
+    std::printf("QRZ: full name cases (Op field)\n");
+    {
+        // the K1LNF case: nickname "Gav" was logged as the whole name
+        const Result a = parseQrz("<QRZDatabase><Callsign><call>K1LNF</call><fname>Gavin</fname><name>Smith</name>"
+                                  "<nickname>Gav</nickname></Callsign></QRZDatabase>");
+        CHECK(a.name == "Gavin Smith");
+        const Result b = parseQrz("<QRZDatabase><Callsign><call>W1AW</call><name_fmt>HIRAM P MAXIM</name_fmt>"
+                                  "</Callsign></QRZDatabase>");
+        CHECK(b.name == "Hiram P Maxim");
+        const Result c = parseQrz("<QRZDatabase><Callsign><call>N0CALL</call><nickname>Bud</nickname>"
+                                  "</Callsign></QRZDatabase>");
+        CHECK(c.name == "Bud");
+        const Result d = parseQrz("<QRZDatabase><Callsign><call>N0CALL</call><name>O'BRIEN</name>"
+                                  "</Callsign></QRZDatabase>");
+        CHECK(d.name == "O'Brien");
     }
     std::printf("QRZ: query strings are encoded\n");
     CHECK(qrzLoginQuery("kc9oxp", "p&ss word", "wfview-tci-digi/0.9.0")
@@ -109,9 +125,12 @@ int main()
                                 "<adr_name>Petr Hlozek</adr_name></search></HamQTH>";
         const Result s = parseHamqth(xml);
         CHECK(s.found && s.call == "OK2CQR");
-        CHECK(s.name == "Petr");
+        CHECK(s.name == "Petr Hlozek");
         CHECK(s.qth == "Neratovice, Czech Republic");
         CHECK(s.grid == "jo70gg");
+        const Result nick
+            = parseHamqth("<HamQTH><search><callsign>ok1abc</callsign><nick>Jan</nick></search></HamQTH>");
+        CHECK(nick.name == "Jan");
         const Result us = parseHamqth("<HamQTH><search><callsign>W1AW</callsign><adr_name>ARRL HQ</adr_name>"
                                       "<adr_city>NEWINGTON</adr_city><us_state>CT</us_state>"
                                       "<country>United States</country></search></HamQTH>");

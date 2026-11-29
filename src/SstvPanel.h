@@ -51,6 +51,9 @@ public:
 
 public slots:
     void setRadioState(bool ready, bool canTransmit, const QString &mode);
+    // RST sent from the QSO log (measured RSV or typed there): goes in the picture RST box
+    // while Auto is ticked and the box holds what the app put there.
+    void setLogRst(const QString &rst);
     void addSpectrumLine(const QVector<float> &db, double hzPerBin);
 
 private:
@@ -103,6 +106,9 @@ private:
     QButtonGroup *m_msgGroup = nullptr;
     QLineEdit *m_overlay = nullptr;
     QLineEdit *m_rst = nullptr;
+    QCheckBox *m_autoRst = nullptr;
+    bool m_rstTyped = false; // typed into the RST box: Auto leaves it alone
+    QString m_logRst; // last RST sent the QSO log had
     QCheckBox *m_stamp = nullptr;
     QComboBox *m_stampZone = nullptr;
     QComboBox *m_stampPos = nullptr;

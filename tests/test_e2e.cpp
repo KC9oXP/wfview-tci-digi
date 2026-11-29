@@ -2286,6 +2286,83 @@ static void runUploads()
     LogUploader::setTqslStationFileForTests(QString());
 }
 
+// 0.9.22: a call typed into the QSO log fills every tab's Call box; the log's RST sent is
+// {RST} in the macros and the SSTV picture RST (Auto; typed values stay).
+static void runLogToTabs()
+{
+    std::printf("\n=== 0.9.22: QSO log call and RST sent to the tabs ===\n");
+    QTemporaryDir tmp;
+    QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("Station/MyCall"), QStringLiteral("KC9OXP"));
+    settings.setValue(QStringLiteral("Paths/Data"), tmp.filePath(QStringLiteral("data")));
+    MainWindow w(&settings);
+    w.show();
+    pump(200);
+    auto *qso = w.findChild<QsoLogDock *>();
+    auto *rtty = w.findChild<RttyEngine *>();
+    auto *psk = w.findChild<PskEngine *>();
+    auto *cw = w.findChild<CwTxEngine *>();
+    auto *sstv = w.findChild<SstvEngine *>();
+    auto *panel = w.findChild<SstvPanel *>();
+    CHECK(qso && rtty && psk && cw && sstv && panel);
+    if (!qso || !rtty || !psk || !cw || !sstv || !panel)
+        return;
+    auto *call = qso->findChild<QLineEdit *>(QStringLiteral("qsoCall"));
+    auto *rstS = qso->findChild<QLineEdit *>(QStringLiteral("rstSent"));
+    auto *sRst = panel->findChild<QLineEdit *>(QStringLiteral("sstvRst"));
+    auto *autoRst = panel->findChild<QCheckBox *>(QStringLiteral("sstvAutoRst"));
+    CHECK(call && rstS && sRst && autoRst);
+    if (!call || !rstS || !sRst || !autoRst)
+        return;
+
+    // Call typed into the log (Enter): every tab.
+    call->setText(QStringLiteral("k1lnf"));
+    emit call->editingFinished();
+    pump(50);
+    std::printf("  calls: RTTY %s, PSK %s, CW %s, SSTV %s\n",
+                qPrintable(rtty->call()),
+                qPrintable(psk->call()),
+                qPrintable(cw->call()),
+                qPrintable(sstv->call()));
+    CHECK(rtty->call() == QLatin1String("K1LNF"));
+    CHECK(psk->call() == QLatin1String("K1LNF"));
+    CHECK(cw->call() == QLatin1String("K1LNF"));
+    CHECK(sstv->call() == QLatin1String("K1LNF"));
+    CHECK(call->text() == QLatin1String("K1LNF") || call->text() == QLatin1String("k1lnf"));
+
+    // RST sent -> {RST} in the text tabs.
+    qso->setMode(QStringLiteral("PSK"), QStringLiteral("BPSK31"), QStringLiteral("BPSK31"));
+    rstS->setText(QStringLiteral("579"));
+    CHECK(psk->report() == QLatin1String("579"));
+    CHECK(rtty->report() == QLatin1String("579"));
+
+    // SSTV: Auto fills the picture RST from the log ...
+    autoRst->setChecked(true);
+    qso->setMode(QStringLiteral("SSTV"), QString(), QStringLiteral("SSTV"));
+    rstS->setText(QStringLiteral("243"));
+    std::printf("  SSTV picture RST %s (log %s)\n", qPrintable(sRst->text()), qPrintable(rstS->text()));
+    CHECK(sRst->text() == QLatin1String("243"));
+    // ... a typed value stays ...
+    sRst->setText(QStringLiteral("595"));
+    emit sRst->textEdited(QStringLiteral("595"));
+    rstS->setText(QStringLiteral("353"));
+    CHECK(sRst->text() == QLatin1String("595"));
+    // ... until Auto is ticked again.
+    autoRst->setChecked(false);
+    autoRst->setChecked(true);
+    CHECK(sRst->text() == QLatin1String("353"));
+    // Auto off: left alone.
+    autoRst->setChecked(false);
+    rstS->setText(QStringLiteral("455"));
+    CHECK(sRst->text() == QLatin1String("353"));
+    // Not on SSTV: the picture RST does not follow another mode's report.
+    autoRst->setChecked(true);
+    qso->setMode(QStringLiteral("RTTY"), QString(), QStringLiteral("RTTY"));
+    rstS->setText(QStringLiteral("589"));
+    CHECK(sRst->text() == QLatin1String("455"));
+    CHECK(rtty->report() == QLatin1String("589"));
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -2316,6 +2393,7 @@ int main(int argc, char *argv[])
     runNewModesTx();
     runDecodeOnSend();
     runRcvdFromText();
+    runLogToTabs();
     runMacroMigration();
     runSquelch();
     runSstvBoxes();

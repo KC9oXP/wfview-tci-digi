@@ -87,6 +87,11 @@ signals:
     void logged(const QString &line); // for the TCI log / status bar
     void qsoLogged(const Qso &q); // the record just written (PSK Reporter)
     void myGridChanged(const QString &grid);
+    // RST sent as it stands now (measured, typed or the default) and the log's mode: the
+    // tabs use it for {RST} and the SSTV picture RST.
+    void rstSentChanged(const QString &rst, const QString &mode);
+    // A call typed into the log's Call box (Enter or leaving the box): every tab's Call box.
+    void callEntered(const QString &call);
 
 private slots:
     void logQso();

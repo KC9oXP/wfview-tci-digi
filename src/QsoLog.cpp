@@ -185,6 +185,8 @@ QsoLogDock::QsoLogDock(QSettings *settings, QWidget *parent)
     m_rstS = edit(3);
     m_rstR = edit(3);
     m_rstR->setObjectName(QStringLiteral("rstRcvd"));
+    m_call->setObjectName(QStringLiteral("qsoCall"));
+    m_rstS->setObjectName(QStringLiteral("rstSent"));
     m_name = edit(6);
     m_qth = edit(8);
     m_grid = edit(4);
@@ -323,6 +325,19 @@ QsoLogDock::QsoLogDock(QSettings *settings, QWidget *parent)
     // Look the call up once it is typed in (Enter or leaving the box).
     connect(m_call, &QLineEdit::editingFinished, this, &QsoLogDock::startLookup);
     connect(m_call, &QLineEdit::editingFinished, this, &QsoLogDock::updateRcvd);
+    connect(m_call,
+            &QLineEdit::editingFinished,
+            this,
+            [this]()
+            {
+                const QString c = m_call->text().trimmed().toUpper();
+                if (!c.isEmpty())
+                    emit callEntered(c);
+            });
+    connect(m_rstS,
+            &QLineEdit::textChanged,
+            this,
+            [this](const QString &t) { emit rstSentChanged(t.trimmed(), m_mode); });
     connect(m_myGrid,
             &QLineEdit::editingFinished,
             this,
@@ -445,6 +460,7 @@ void QsoLogDock::setMode(const QString &mode, const QString &submode, const QStr
     }
     updateMeasured();
     updateRcvd();
+    emit rstSentChanged(m_rstS->text().trimmed(), m_mode); // the new tab gets it even if unchanged
     setRadio(m_hz, QString());
     m_log->setEnabled(!m_mode.isEmpty());
     m_log->setToolTip(m_mode.isEmpty() ? tr("This tab's mode is receive-only (no QSOs).")

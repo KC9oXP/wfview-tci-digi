@@ -72,6 +72,10 @@ public:
     {
         return m_call;
     }
+    QString report() const // {RST}, as set from the QSO log
+    {
+        return m_macroRst;
+    }
     QStringList macroNames() const
     {
         return m_macroNames;
@@ -111,6 +115,11 @@ public slots:
     void setTxLevel(double level);
     void setMyCall(const QString &c);
     void setCall(const QString &c);
+    // {RST} in macros: the QSO log's RST sent (599 while the log has none).
+    void setReport(const QString &r)
+    {
+        m_macroRst = r.trimmed();
+    }
     void setMacro(int index, const QString &name, const QString &text);
     void setHoldTx(bool on);
 
@@ -207,6 +216,7 @@ private:
     double m_txLevel = 0.5;
     QString m_myCall;
     QString m_call;
+    QString m_macroRst;
     QStringList m_macroNames;
     QStringList m_macroTexts;
     QString m_status;

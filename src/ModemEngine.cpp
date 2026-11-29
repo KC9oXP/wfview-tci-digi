@@ -286,6 +286,7 @@ QString ModemEngine::expand(const QString &text) const
     QString t = text;
     t.replace(QStringLiteral("{MYCALL}"), m_myCall, Qt::CaseInsensitive);
     t.replace(QStringLiteral("{CALL}"), m_call, Qt::CaseInsensitive);
+    t.replace(QStringLiteral("{RST}"), m_macroRst.isEmpty() ? QStringLiteral("599") : m_macroRst, Qt::CaseInsensitive);
     return prepareText(t);
 }
 

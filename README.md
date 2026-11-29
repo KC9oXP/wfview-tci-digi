@@ -317,7 +317,9 @@ and a **squelch meter**.
   (`CQ SSTV de {MYCALL} {GRID}`), Answer (`{CALL} de {MYCALL}`), Report
   (`{CALL} de {MYCALL} UR {RST}`), Thanks, 73, Test or Custom. Each text can be edited
   and is kept (*Default* puts it back). `{MYCALL}` `{CALL}` `{RST}` `{GRID}` `{DATE}`
-  `{TIME}` are filled in. The text keeps its normal size: a long message wraps onto more
+  `{TIME}` are filled in. *Auto* next to the RST box (on by default) fills it from the QSO
+  log's RST sent (the measured RSV, or what you typed there); a report typed in the RST box
+  stays until *Auto* is ticked again. The text keeps its normal size: a long message wraps onto more
   lines and the dark band grows upward (up to half the picture; only past that does the
   size step down a little, and what still does not fit ends in "...").
 - *Timestamp*: date and time (UTC or local) in a top corner, taken when Send is pressed.
@@ -461,7 +463,8 @@ bottom, also with text selected (a double-clicked call sign, Ctrl+A); scroll up 
 and *Live* to go back.
 
 **Transmit**
-- Macros F1-F10 with `{MYCALL}` / `{CALL}` (two rows of five; F9 and F10 start empty, set
+- Macros F1-F10 with `{MYCALL}` / `{CALL}` / `{RST}` (`{RST}` is the QSO log's RST sent, 599
+  while it is empty) (two rows of five; F9 and F10 start empty, set
   them with *Edit...*), a type-ahead box (text typed while
   transmitting is added to the queue), *Hold TX*, *TX level*, Esc to abort.
 - *CW ID*: "DE <your call>" as keyed audio CW. `{CWID}` at the end of a macro sends it
@@ -613,10 +616,12 @@ logged QSO is always written to the ADIF file. Each one can also go, as soon as 
   frequency, band, mode and times filled in; *Log QSO* (Ctrl+L) appends an ADIF record
   (`wfview-tci-digi.adi` in the logs folder, for QRZ, LoTW via TQSL, or any logger that imports
   ADIF). Double-click a callsign in any receive pane (or right-click > *Log <call>*) to put it
-  in the QSO log's Call box.
+  in the QSO log's Call box. A call typed into the QSO log's Call box (Enter or leaving the box)
+  goes to the Call box of every tab, for `{CALL}` in the macros.
 - *Callsign lookup* (Options > *Callsign lookup (QRZ / HamQTH)...*, off until set up): when a
-  call is entered, Name, QTH and Grid are filled in from QRZ.com (your QRZ username and password,
-  not the logbook API key; without a QRZ XML subscription QRZ gives name and address but no grid)
+  call is entered, Name (the full name, first and last), QTH and Grid are filled in from
+  QRZ.com (your QRZ username and password, not the logbook API key; without a QRZ XML
+  subscription QRZ gives name and address but no grid)
   or from HamQTH (free account). Only empty boxes are filled. *Save and test* logs in and looks up
   your own call. The password is kept like the other secrets (Windows Credential Manager); each
   call is looked up once per session.

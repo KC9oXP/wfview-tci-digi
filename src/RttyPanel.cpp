@@ -409,7 +409,7 @@ QWidget *RttyPanel::buildTx()
     }
     macroRow->addLayout(grid, 1);
     auto *edit = new QPushButton(tr("Edit..."));
-    edit->setToolTip(tr("Edit the macro names and texts. {MYCALL} and {CALL} are filled in when sent."));
+    edit->setToolTip(tr("Edit the macro names and texts. {MYCALL}, {CALL} and {RST} are filled in when sent."));
     macroRow->addWidget(edit, 0, Qt::AlignTop);
     v->addLayout(macroRow);
 
@@ -672,7 +672,8 @@ void RttyPanel::editMacros()
     QDialog dlg(this);
     dlg.setWindowTitle(tr("RTTY macros"));
     auto *outer = new QVBoxLayout(&dlg);
-    auto *help = new QLabel(tr("{MYCALL} and {CALL} are replaced when the macro is sent. End a macro with a new "
+    auto *help = new QLabel(tr("{MYCALL} and {CALL} are replaced when the macro is sent; {RST} by the QSO log's "
+                               "RST sent (599 if it is empty). End a macro with a new "
                                "line to start the next one on a fresh line. {CWID} sends your CW ID after the "
                                "transmission."));
     help->setWordWrap(true);

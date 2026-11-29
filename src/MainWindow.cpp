@@ -2047,6 +2047,29 @@ void MainWindow::wireLogs()
                     m_qso->setMyCall(e->myCall());
                 });
     m_qso->setMyCall(m_psk->myCall());
+    // A call typed into the QSO log goes to every tab's Call box ({CALL} in the macros).
+    // The tabs then tell the log, which already has it: no loop.
+    connect(m_qso,
+            &QsoLogDock::callEntered,
+            this,
+            [this](const QString &call)
+            {
+                m_rtty->setCall(call);
+                for (ModemEngine *e : m_modems)
+                    e->setCall(call);
+            });
+    // The log's RST sent: {RST} in every tab's macros, and the SSTV picture RST (Auto).
+    connect(m_qso,
+            &QsoLogDock::rstSentChanged,
+            this,
+            [this](const QString &rst, const QString &mode)
+            {
+                m_rtty->setReport(rst);
+                for (ModemEngine *e : m_modems)
+                    e->setReport(rst);
+                if (mode == QLatin1String("SSTV"))
+                    m_sstvPanel->setLogRst(rst);
+            });
     connect(m_qso,
             &QsoLogDock::logged,
             this,

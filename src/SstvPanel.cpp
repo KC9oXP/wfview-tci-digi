@@ -465,10 +465,17 @@ QWidget *SstvPanel::buildTx()
     r4->addWidget(m_call, 2);
     r4->addWidget(new QLabel(tr("RST")));
     m_rst = new QLineEdit(m_settings->value(QStringLiteral("SSTV/Rst"), QStringLiteral("595")).toString());
+    m_rst->setObjectName(QStringLiteral("sstvRst"));
     m_rst->setMaxLength(5);
     m_rst->setMaximumWidth(60);
     m_rst->setToolTip(tr("Report sent as {RST} (SSTV: readability, strength, picture quality; 595 = perfect)."));
     r4->addWidget(m_rst);
+    m_autoRst = new QCheckBox(tr("Auto"));
+    m_autoRst->setObjectName(QStringLiteral("sstvAutoRst"));
+    m_autoRst->setToolTip(tr("Fill RST from the QSO log's RST sent (the measured report, or what you typed "
+                             "there). Typing in this box keeps your value until you tick Auto again."));
+    m_autoRst->setChecked(m_settings->value(QStringLiteral("SSTV/AutoRst"), true).toBool());
+    r4->addWidget(m_autoRst);
     mv->addLayout(r4);
     auto *r4b = new QHBoxLayout();
     m_stamp = new QCheckBox(tr("Timestamp"));
@@ -543,6 +550,28 @@ QWidget *SstvPanel::buildTx()
                 m_settings->remove(msgKey(id));
                 showMsgChoice(id);
                 updatePreview();
+            });
+    connect(m_rst,
+            &QLineEdit::textEdited,
+            this,
+            [this](const QString &t)
+            {
+                // an emptied box goes back to Auto
+                m_rstTyped = !t.trimmed().isEmpty();
+                if (!m_rstTyped)
+                    setLogRst(m_logRst);
+            });
+    connect(m_autoRst,
+            &QCheckBox::toggled,
+            this,
+            [this](bool on)
+            {
+                m_settings->setValue(QStringLiteral("SSTV/AutoRst"), on);
+                if (on)
+                {
+                    m_rstTyped = false;
+                    setLogRst(m_logRst);
+                }
             });
     connect(m_rst,
             &QLineEdit::textChanged,
@@ -1247,4 +1276,15 @@ void SstvPanel::drawBox(QPainter &p, const QImage &out, int i, const QDateTime &
         y += lineH;
     }
     p.restore();
+}
+
+void SstvPanel::setLogRst(const QString &rst)
+{
+    m_logRst = rst.trimmed();
+    if (!m_autoRst || !m_autoRst->isChecked() || m_rstTyped || m_logRst.isEmpty())
+        return;
+    if (m_rst->text() != m_logRst)
+        m_rst->setText(m_logRst);
+    m_rst->setToolTip(tr("From the QSO log's RST sent (Auto). Report sent as {RST} (SSTV: readability, strength, "
+                         "picture quality; 595 = perfect)."));
 }

@@ -145,7 +145,7 @@ inline std::string niceName(const std::string &s)
     {
         if (c >= 'A' && c <= 'Z' && !start)
             c = char(c + 32);
-        start = !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '\'');
+        start = !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')); // "O'BRIEN" -> "O'Brien"
     }
     return out;
 }
@@ -191,10 +191,19 @@ inline Result parseQrz(const std::string &xml)
         return r;
     r.call = upper(sectionTag(xml, "Callsign", "call"));
     r.found = !r.call.empty();
-    std::string first = sectionTag(xml, "Callsign", "nickname");
-    if (first.empty())
-        first = sectionTag(xml, "Callsign", "fname");
-    r.name = niceName(first);
+    // Full name for the log (ADIF NAME, QRZ Logbook "Op"): first + last name. name_fmt
+    // (QRZ's own combined form, may carry the nickname in quotes) only when both are missing;
+    // the nickname last of all.
+    const std::string fname = sectionTag(xml, "Callsign", "fname");
+    const std::string lname = sectionTag(xml, "Callsign", "name");
+    std::string full = fname;
+    if (!lname.empty())
+        full += (full.empty() ? "" : " ") + lname;
+    if (full.empty())
+        full = sectionTag(xml, "Callsign", "name_fmt");
+    if (full.empty())
+        full = sectionTag(xml, "Callsign", "nickname");
+    r.name = niceName(full);
     const std::string city = niceName(sectionTag(xml, "Callsign", "addr2"));
     const std::string state = sectionTag(xml, "Callsign", "state");
     r.country = sectionTag(xml, "Callsign", "country");
@@ -236,10 +245,11 @@ inline Result parseHamqth(const std::string &xml)
         return r;
     r.call = upper(tagText(xml, "callsign"));
     r.found = !r.call.empty();
-    std::string first = tagText(xml, "nick");
-    if (first.empty())
-        first = tagText(xml, "adr_name");
-    r.name = niceName(first);
+    // Full name (adr_name) for the log; the nickname only when there is no full name.
+    std::string full = tagText(xml, "adr_name");
+    if (full.empty())
+        full = tagText(xml, "nick");
+    r.name = niceName(full);
     std::string city = tagText(xml, "qth");
     if (city.empty())
         city = tagText(xml, "adr_city");
