@@ -57,6 +57,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QDockWidget>
+#include <QKeyEvent>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QHostAddress>
@@ -938,6 +939,44 @@ static void runDecodeOnSend()
     CHECK(rtty->decoding());
     rtty->abortTx();
     CHECK(waitFor([&] { return !client->radioTransmitting(); }, 3000));
+
+    // 0.9.22: keyed with TX, each key typed in the box goes out as it is typed (no Send).
+    {
+        auto *box = w.findChild<QPlainTextEdit *>(QStringLiteral("rttyTxText"));
+        CHECK(box != nullptr);
+        if (box)
+        {
+            QString echo;
+            const auto conn
+                = QObject::connect(rtty, &RttyEngine::textAppended, [&echo](const QString &t) { echo += t; });
+            rtty->startTx();
+            CHECK(rtty->transmitting());
+            pump(300);
+            const QString typed = QStringLiteral("LIVE 59");
+            for (const QChar c : typed)
+            {
+                const int key = c == QLatin1Char(' ') ? int(Qt::Key_Space) : int(c.unicode());
+                QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier, QString(c));
+                QApplication::sendEvent(box, &press);
+                QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier, QString(c));
+                QApplication::sendEvent(box, &release);
+                pump(150); // typing, with gaps (diddle / mark in between)
+            }
+            CHECK(box->toPlainText().isEmpty()); // went out, not into the box
+            CHECK(waitFor([&] { return echo.contains(typed); }, 8000));
+            std::printf("  RTTY typed live while keyed, echo: %s\n", qPrintable(echo.simplified()));
+            CHECK(rtty->transmitting()); // TX stays keyed until RX
+            rtty->finishTx();
+            CHECK(waitFor([&] { return !client->radioTransmitting(); }, 5000));
+            QObject::disconnect(conn);
+            // Not keyed: typing fills the box as before.
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, QStringLiteral("A"));
+            QApplication::sendEvent(box, &press);
+            CHECK(!rtty->transmitting());
+            CHECK(box->toPlainText() == QLatin1String("A"));
+            box->clear();
+        }
+    }
 
     auto *cwDec = w.findChild<CwDecoder *>();
     auto *cwTx = w.findChild<CwTxEngine *>();

@@ -80,9 +80,11 @@ ModemTxBox::ModemTxBox(ModemEngine *engine, const QString &name, QWidget *parent
     v->addLayout(macroRow);
 
     m_txText = new QPlainTextEdit();
+    m_txText->setObjectName(QStringLiteral("modemTxText"));
     m_txText->setFont(monoFont());
     m_txText->setPlaceholderText(
-        tr("Type here, then Send (Ctrl+Enter). Text sent while transmitting is added to the queue."));
+        tr("Type here, then Send (Ctrl+Enter). While transmitting (TX, Hold TX), what you type goes out as you "
+           "type it."));
     m_txText->setMinimumHeight(QFontMetrics(monoFont()).lineSpacing() * 2 + 12);
     m_txText->installEventFilter(this);
     v->addWidget(m_txText, 1);
@@ -91,7 +93,8 @@ ModemTxBox::ModemTxBox(ModemEngine *engine, const QString &name, QWidget *parent
     m_send = new QPushButton(tr("Send"));
     m_send->setToolTip(tr("Send the typed text (keys up first if needed, releases when done unless Hold TX)."));
     m_txBtn = new QPushButton(tr("TX"));
-    m_txBtn->setToolTip(tr("Key up and send idle until RX."));
+    m_txBtn->setToolTip(tr("Key up and send idle until RX. While keyed, typing in the box below sends each key "
+                                "as you type it."));
     m_rxBtn = new QPushButton(tr("RX"));
     m_rxBtn->setToolTip(tr("Release after everything queued has been sent."));
     m_abort = new QPushButton(tr("Abort"));
@@ -207,6 +210,22 @@ bool ModemTxBox::eventFilter(QObject *obj, QEvent *event)
         {
             sendTyped();
             return true;
+        }
+        // While transmitting, each key goes out as it is typed (like fldigi); Ctrl+Enter still
+        // sends what is in the box. Backspace only edits the box: sent text cannot be taken back.
+        if (m_engine->transmitting() && !(ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier)))
+        {
+            if (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter)
+            {
+                m_engine->send(QStringLiteral("\n"));
+                return true;
+            }
+            const QString t = ke->text();
+            if (t.size() == 1 && t.at(0).isPrint())
+            {
+                m_engine->send(t);
+                return true;
+            }
         }
     }
     return QWidget::eventFilter(obj, event);

@@ -465,8 +465,9 @@ and *Live* to go back.
 **Transmit**
 - Macros F1-F10 with `{MYCALL}` / `{CALL}` / `{RST}` (`{RST}` is the QSO log's RST sent, 599
   while it is empty) (two rows of five; F9 and F10 start empty, set
-  them with *Edit...*), a type-ahead box (text typed while
-  transmitting is added to the queue), *Hold TX*, *TX level*, Esc to abort.
+  them with *Edit...*), a type box (*Send* or Ctrl+Enter sends it; while keyed with *TX* or
+  during a transmission, each key goes out as you type it, like fldigi), *Hold TX*,
+  *TX level*, Esc to abort.
 - *CW ID*: "DE <your call>" as keyed audio CW. `{CWID}` at the end of a macro sends it
   after the text without dropping PTT (Options > Tune tone, CW ID and Auto TX level).
 - *Auto TX level* (left of the TX level slider): sets the tab's TX level from the radio's ALC. It transmits a short test
