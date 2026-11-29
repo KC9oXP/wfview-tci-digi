@@ -33,6 +33,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
@@ -331,6 +332,7 @@ QWidget *SstvPanel::buildRx()
 
     auto *mid = new QSplitter(Qt::Horizontal);
     m_view = new ImageView(ImageView::Fit::Window);
+    m_view->setObjectName(QStringLiteral("sstvRxView"));
     m_view->setPlaceholder(tr("Received SSTV pictures appear here.\nCommon frequencies: 14.230, 14.233, 21.340, "
                               "28.680, 7.171 (LSB in some regions), 3.845 MHz; ISS events on 145.800 MHz FM."));
     mid->addWidget(m_view);
@@ -1152,6 +1154,10 @@ QWidget *SstvPanel::buildBoxes()
         b.pick = new QPushButton(tr("Pick..."));
         b.pick->setObjectName(QStringLiteral("sstvBox%1Pick").arg(n));
         b.pick->setToolTip(tr("Choose the picture for this box (shown whole, the shape kept)."));
+        b.useShown = new QPushButton(tr("Use shown"));
+        b.useShown->setObjectName(QStringLiteral("sstvBox%1UseShown").arg(n));
+        b.useShown->setToolTip(tr("Put the received picture shown on the left in this box (e.g. their picture "
+                                  "in a corner of your reply). A copy is kept, so it stays after a restart."));
         b.colourBtn = new QToolButton();
         b.colourBtn->setObjectName(QStringLiteral("sstvBox%1Colour").arg(n));
         b.colourBtn->setToolTip(tr("Text colour"));
@@ -1167,9 +1173,10 @@ QWidget *SstvPanel::buildBoxes()
         g->addWidget(b.kind, i * 2, 1);
         g->addWidget(b.edit, i * 2, 2);
         g->addWidget(b.pick, i * 2, 3);
-        g->addWidget(b.colourBtn, i * 2, 4);
-        g->addWidget(b.bg, i * 2, 5);
-        g->addWidget(b.note, i * 2 + 1, 0, 1, 6);
+        g->addWidget(b.useShown, i * 2, 4);
+        g->addWidget(b.colourBtn, i * 2, 5);
+        g->addWidget(b.bg, i * 2, 6);
+        g->addWidget(b.note, i * 2 + 1, 0, 1, 7);
         if (b.picture)
             loadBoxImage(i);
         syncBoxUi(i);
@@ -1213,6 +1220,11 @@ QWidget *SstvPanel::buildBoxes()
                 this,
                 [this, i]()
                 {
+                    if (!m_boxes[i].picture)
+                    {
+                        editBoxText(i);
+                        return;
+                    }
                     const QString start
                         = m_boxes[i].imagePath.isEmpty()
                               ? m_settings->value(QStringLiteral("SSTV/TxDir"), QDir::homePath()).toString()
@@ -1229,6 +1241,7 @@ QWidget *SstvPanel::buildBoxes()
                     syncBoxUi(i);
                     updatePreview();
                 });
+        connect(b.useShown, &QPushButton::clicked, this, [this, i]() { useShownInBox(i); });
         connect(b.colourBtn,
                 &QToolButton::clicked,
                 this,
@@ -1270,6 +1283,76 @@ void SstvPanel::loadBoxImage(int i)
     b.image = img.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }
 
+void SstvPanel::useShownInBox(int i)
+{
+    TxBox &b = m_boxes[i];
+    const QImage img = m_view ? m_view->image() : QImage();
+    if (img.isNull())
+    {
+        b.note->setText(tr("Custom %1: no received picture is shown on the left yet.").arg(i + 1));
+        b.note->setVisible(true);
+        return;
+    }
+    // Kept as a file (not in the received-pictures folder itself, so it is not in the strip):
+    // the box keeps it after a restart, the same as a picked one.
+    QDir dir(AppPaths::sstv());
+    dir.mkpath(QStringLiteral("boxes"));
+    const QString path = dir.filePath(QStringLiteral("boxes/Custom%1-shown.png").arg(i + 1));
+    if (!img.save(path, "PNG"))
+    {
+        b.note->setText(tr("Custom %1: could not save a copy of the shown picture: %2")
+                            .arg(i + 1)
+                            .arg(QDir::toNativeSeparators(path)));
+        b.note->setVisible(true);
+        return;
+    }
+    b.picture = true;
+    {
+        const QSignalBlocker blk(b.kind);
+        b.kind->setCurrentIndex(1);
+    }
+    b.imagePath = path;
+    loadBoxImage(i);
+    saveBox(i);
+    syncBoxUi(i);
+    updatePreview();
+}
+
+void SstvPanel::editBoxText(int i)
+{
+    auto *dlg = new QDialog(this);
+    dlg->setObjectName(QStringLiteral("sstvBoxTextDlg"));
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(tr("Text, Custom %1").arg(i + 1));
+    auto *v = new QVBoxLayout(dlg);
+    auto *help = new QLabel(tr("{MYCALL} {CALL} {RST} {GRID} {DATE} {TIME} are filled in (date and time in UTC). "
+                               "Line breaks become spaces; the text is wrapped to fit the box."));
+    help->setWordWrap(true);
+    v->addWidget(help);
+    auto *ed = new QPlainTextEdit();
+    ed->setObjectName(QStringLiteral("sstvBoxTextEdit"));
+    ed->setPlainText(m_boxes[i].text);
+    ed->setMinimumSize(420, 120);
+    v->addWidget(ed);
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    v->addWidget(bb);
+    connect(bb, &QDialogButtonBox::accepted, dlg, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
+    connect(dlg,
+            &QDialog::accepted,
+            this,
+            [this, i, ed]()
+            {
+                QString t = ed->toPlainText();
+                t.replace(QLatin1Char('\n'), QLatin1Char(' '));
+                m_boxes[i].text = t.trimmed();
+                saveBox(i);
+                syncBoxUi(i);
+                updatePreview();
+            });
+    dlg->open();
+}
+
 void SstvPanel::syncBoxUi(int i)
 {
     TxBox &b = m_boxes[i];
@@ -1277,14 +1360,18 @@ void SstvPanel::syncBoxUi(int i)
     b.kind->setEnabled(b.on);
     b.edit->setEnabled(b.on);
     b.bg->setEnabled(b.on);
-    b.pick->setEnabled(b.on && b.picture);
+    b.pick->setEnabled(b.on);
+    b.pick->setText(b.picture ? tr("Pick...") : tr("Edit..."));
+    b.pick->setToolTip(b.picture ? tr("Choose the picture for this box (shown whole, the shape kept).")
+                                 : tr("Open the text in a bigger box, to see and edit all of it."));
+    b.useShown->setEnabled(b.on && b.picture);
     b.colourBtn->setEnabled(b.on && !b.picture);
     b.colourBtn->setIcon(colourIcon(b.colour));
     if (b.picture)
     {
         b.edit->setReadOnly(true);
         b.edit->setText(b.imagePath.isEmpty() ? QString() : QFileInfo(b.imagePath).fileName());
-        b.edit->setPlaceholderText(tr("Pick... a picture"));
+        b.edit->setPlaceholderText(tr("Pick... a picture, or Use shown"));
         b.edit->setToolTip(QDir::toNativeSeparators(b.imagePath));
     }
     else
@@ -1292,12 +1379,13 @@ void SstvPanel::syncBoxUi(int i)
         b.edit->setReadOnly(false);
         b.edit->setText(b.text);
         b.edit->setPlaceholderText(tr("text, e.g. {MYCALL} {GRID}"));
-        b.edit->setToolTip(tr("{MYCALL} {CALL} {RST} {GRID} {DATE} {TIME} are filled in (date and time in UTC). "
-                              "The text is as big as the box allows."));
+        b.edit->setToolTip(tr("%1\n\n{MYCALL} {CALL} {RST} {GRID} {DATE} {TIME} are filled in (date and time in "
+                              "UTC). The text is as big as the box allows. Edit... shows all of it.")
+                               .arg(b.text));
     }
     QString note;
     if (b.on && b.picture && b.imagePath.isEmpty())
-        note = tr("Custom %1: pick a picture (left out until then).").arg(i + 1);
+        note = tr("Custom %1: pick a picture or Use shown (left out until then).").arg(i + 1);
     else if (b.on && b.picture && b.image.isNull())
         note = tr("Custom %1: picture not found or not readable: %2 (box left out).")
                    .arg(i + 1)

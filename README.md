@@ -342,6 +342,10 @@ and a **squelch meter**.
   of the picture, so it stays put in every mode and for the next picture and the next start.
   The boxes go over the picture text; the timestamp stays on top. A missing picture file
   leaves the box out (with a note) instead of stopping the send. No editing while sending.
+  A picture box's *Use shown* (0.9.23) puts the received picture shown on the left in the
+  box (for example their picture in a corner of your reply); a copy is kept in the SSTV
+  folder's `boxes` subfolder, so it stays after a restart. A text box's *Edit...* opens a
+  bigger pop-up box so you can see and edit all of the text.
 
 ### AMTOR FEC (receive and transmit)
 

@@ -1564,6 +1564,108 @@ static void runSstvBoxes()
         CHECK(countPixels(img, boxPixels(settings, 1, img), isRed) == 0);
         CHECK(countPixels(img, boxPixels(settings, 0, img), isWhite) > 50);
     }
+
+    // 0.9.23: Use shown puts the received picture shown on the left in box 2, kept after a restart.
+    const auto isGreen = [](QRgb c) { return qGreen(c) > 200 && qRed(c) < 60 && qBlue(c) < 60; };
+    {
+        MainWindow w(&settings);
+        w.show();
+        pump(300);
+        auto *panel = w.findChild<SstvPanel *>();
+        auto *preview = panel ? panel->findChild<ImageView *>(QStringLiteral("sstvTxPreview")) : nullptr;
+        auto *rxView = panel ? panel->findChild<ImageView *>(QStringLiteral("sstvRxView")) : nullptr;
+        auto *use2 = panel ? panel->findChild<QPushButton *>(QStringLiteral("sstvBox2UseShown")) : nullptr;
+        auto *note = panel ? panel->findChild<QLabel *>(QStringLiteral("sstvBox2Note")) : nullptr;
+        CHECK(preview && rxView && use2 && note);
+        if (!preview || !rxView || !use2 || !note)
+            return;
+        CHECK(use2->isEnabled());
+        // Nothing received yet: a note, the box stays as it was.
+        const QString imageBefore = settings.value(QStringLiteral("SSTV/Box2/Image")).toString();
+        rxView->setImage(QImage());
+        use2->click();
+        pump(50);
+        std::printf("  Use shown with nothing shown: %s\n", qPrintable(note->text()));
+        CHECK(note->text().contains(QStringLiteral("no received picture")));
+        CHECK(settings.value(QStringLiteral("SSTV/Box2/Image")).toString() == imageBefore);
+        // A (green) received picture shown: it goes in box 2.
+        QImage rx(320, 256, QImage::Format_RGB32);
+        rx.fill(QColor(0, 255, 0));
+        rxView->setImage(rx);
+        use2->click();
+        pump(50);
+        const QString kept = settings.value(QStringLiteral("SSTV/Box2/Image")).toString();
+        std::printf("  Use shown kept as %s\n", qPrintable(kept));
+        CHECK(kept.endsWith(QStringLiteral("boxes/Custom2-shown.png")) && QFile::exists(kept));
+        CHECK(note->text().isEmpty());
+        const QImage img = preview->image();
+        const QRect r2 = boxPixels(settings, 1, img);
+        CHECK(countPixels(img, r2, isGreen) > r2.width() * r2.height() / 3);
+        CHECK(countPixels(img, img.rect(), isGreen) == countPixels(img, r2, isGreen));
+    }
+    // 0.9.23: a text box's Edit... opens a pop-up with all the text.
+    {
+        MainWindow w(&settings);
+        w.show();
+        pump(300);
+        auto *panel = w.findChild<SstvPanel *>();
+        auto *edit1 = panel ? panel->findChild<QPushButton *>(QStringLiteral("sstvBox1Pick")) : nullptr;
+        auto *text1 = panel ? panel->findChild<QLineEdit *>(QStringLiteral("sstvBox1Text")) : nullptr;
+        CHECK(edit1 && text1);
+        if (!edit1 || !text1)
+            return;
+        std::printf("  box 1 button: %s\n", qPrintable(edit1->text()));
+        CHECK(edit1->text() == QStringLiteral("Edit...") && edit1->isEnabled());
+        edit1->click();
+        pump(100);
+        auto *dlg = panel->findChild<QDialog *>(QStringLiteral("sstvBoxTextDlg"));
+        auto *ed = dlg ? dlg->findChild<QPlainTextEdit *>(QStringLiteral("sstvBoxTextEdit")) : nullptr;
+        CHECK(dlg && ed && dlg->isVisible());
+        if (!dlg || !ed)
+            return;
+        CHECK(ed->toPlainText() == settings.value(QStringLiteral("SSTV/Box1/Text")).toString());
+        ed->setPlainText(QStringLiteral("{MYCALL} de a long line of text\nthat goes on"));
+        dlg->accept();
+        pump(100);
+        const QString t = settings.value(QStringLiteral("SSTV/Box1/Text")).toString();
+        std::printf("  box 1 text after Edit...: %s\n", qPrintable(t));
+        CHECK(t == QStringLiteral("{MYCALL} de a long line of text that goes on"));
+        CHECK(text1->text() == t);
+        // Cancel leaves it alone.
+        edit1->click();
+        pump(100);
+        auto *dlg2 = panel->findChild<QDialog *>(QStringLiteral("sstvBoxTextDlg"));
+        auto *ed2 = dlg2 ? dlg2->findChild<QPlainTextEdit *>(QStringLiteral("sstvBoxTextEdit")) : nullptr;
+        CHECK(dlg2 && ed2);
+        if (dlg2 && ed2)
+        {
+            ed2->setPlainText(QStringLiteral("not kept"));
+            dlg2->reject();
+            pump(100);
+        }
+        CHECK(settings.value(QStringLiteral("SSTV/Box1/Text")).toString() == t);
+    }
+    {
+        MainWindow w(&settings);
+        w.show();
+        pump(300);
+        auto *panel = w.findChild<SstvPanel *>();
+        auto *preview = panel ? panel->findChild<ImageView *>(QStringLiteral("sstvTxPreview")) : nullptr;
+        CHECK(preview != nullptr);
+        if (!preview)
+            return;
+        const QImage img = preview->image();
+        const QRect r2 = boxPixels(settings, 1, img);
+        CHECK(countPixels(img, r2, isGreen) > r2.width() * r2.height() / 3); // still there after a restart
+        // Not in the received-pictures strip.
+        const auto strip = panel->findChildren<QListWidget *>();
+        bool inStrip = false;
+        for (QListWidget *l : strip)
+            for (int k = 0; k < l->count(); ++k)
+                inStrip = inStrip || l->item(k)->toolTip().contains(QStringLiteral("Custom2-shown"))
+                          || l->item(k)->data(Qt::UserRole).toString().contains(QStringLiteral("Custom2-shown"));
+        CHECK(!inStrip);
+    }
 }
 
 // WWV Time: 200 s of synthesized WWV straight into the engine (its own worker thread).

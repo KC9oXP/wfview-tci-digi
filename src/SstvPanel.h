@@ -11,6 +11,8 @@
 //   mode, and Try all modes decodes it in every mode (results best first, click one to use it)
 //   Custom 1 / Custom 2 boxes (0.9.19): text (same placeholders) or a picture, anywhere on the
 //   picture; dragged and resized on the preview, one remembered layout (SSTV/Box1/*, SSTV/Box2/*)
+//   0.9.23: a picture box can take the received picture shown on the left (Use shown); a text
+//   box's Edit... opens a pop-up with the whole text
 
 #include <QColor>
 #include <QImage>
@@ -77,6 +79,8 @@ private:
     // Custom boxes
     QWidget *buildBoxes();
     void loadBoxImage(int i);
+    void useShownInBox(int i);
+    void editBoxText(int i);
     void syncBoxUi(int i);
     void saveBox(int i);
     void pushEditBoxes();
@@ -147,6 +151,7 @@ private:
         QComboBox *kind = nullptr;
         QLineEdit *edit = nullptr;
         QPushButton *pick = nullptr;
+        QPushButton *useShown = nullptr;
         QToolButton *colourBtn = nullptr;
         QCheckBox *bg = nullptr;
         QLabel *note = nullptr;
