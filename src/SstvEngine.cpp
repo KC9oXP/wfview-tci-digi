@@ -83,7 +83,7 @@ void SstvDecoderWorker::emitStats()
     m_statsTimer.restart();
     emit statsUpdated(m_dec.levelDb(),
                       m_dec.lastHz(),
-                      m_dec.state() == SstvDecoder::State::Receiving,
+                      m_dec.state() == SstvDecoder::State::Receiving || m_pendingManual >= 0,
                       m_dec.offsetHz(),
                       m_dec.canRedecode() ? m_dec.heldSeconds() : -1.0);
 }

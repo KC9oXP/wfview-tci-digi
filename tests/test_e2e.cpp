@@ -1321,22 +1321,31 @@ static void runSstvRedecode()
     }
     a.insert(a.end(), size_t(2.0 * fs), 0.0f);
     const size_t start = size_t((0.910 + 0.05) * fs);
+    // Decode was off and no audio has come yet: the start waits for the first audio (0.9.23-2).
     eng->startManual(sstv::Martin1);
-    CHECK(waitFor([&] { return eng->canRedecode(); }, 3000));
+    CHECK(waitFor([&] { return eng->receiving(); }, 3000));
     for (size_t pos = start; pos < a.size(); pos += 4800)
     {
         const size_t n = std::min<size_t>(4800, a.size() - pos);
         eng->pushAudio(QVector<float>(a.begin() + std::ptrdiff_t(pos), a.begin() + std::ptrdiff_t(pos + n)), float(fs));
     }
-    // Stats come with the audio (every 200 ms): keep a little silence going while waiting.
+    // Stats come with the audio (every 200 ms): keep a little silence going while waiting,
+    // 50 ms every 50 ms (waitFor's loop does not wait when nothing is queued).
     const QVector<float> hush(2400, 0.0f);
+    QElapsedTimer hushTimer;
+    hushTimer.start();
     CHECK(waitFor(
         [&]
         {
-            eng->pushAudio(hush, float(fs));
+            if (hushTimer.elapsed() >= 50)
+            {
+                hushTimer.restart();
+                eng->pushAudio(hush, float(fs));
+            }
             return eng->keptSeconds() > 36.0;
         },
         20000));
+    CHECK(eng->canRedecode() && eng->keptSeconds() < 60.0);
     std::printf("  kept %.1f s, receiving %s as %s\n",
                 eng->keptSeconds(),
                 eng->receiving() ? "yes" : "no",
