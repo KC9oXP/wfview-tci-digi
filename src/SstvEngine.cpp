@@ -36,7 +36,16 @@ void SstvDecoderWorker::pushAudio(QVector<float> mono, float sampleRate)
 {
     if (mono.isEmpty() || sampleRate <= 0.0f)
         return;
-    m_dec.setSampleRate(sampleRate);
+    if (double(sampleRate) != m_dec.sampleRate())
+    {
+        m_dec.setSampleRate(sampleRate); // a new rate resets the decoder
+        if (m_pendingManual >= 0)
+        {
+            // Start now came before the first audio: start it here, or the reset would drop it.
+            m_dec.startManual(m_pendingManual);
+            m_pendingManual = -1;
+        }
+    }
     const SstvDecoder::Events ev = m_dec.process(mono.constData(), size_t(mono.size()));
     if (ev.finished && !ev.started)
     {
@@ -158,13 +167,17 @@ void SstvDecoderWorker::clearAutoOffset()
 
 void SstvDecoderWorker::startManual(int mode)
 {
-    m_dec.startManual(mode);
+    if (m_dec.sampleRate() <= 0.0)
+        m_pendingManual = mode; // no audio yet (Decode was off): start with the first audio
+    else
+        m_dec.startManual(mode);
     emit imageStarted(mode, false);
     emitStats();
 }
 
 void SstvDecoderWorker::stopImage()
 {
+    m_pendingManual = -1;
     if (m_dec.state() != SstvDecoder::State::Receiving)
         return;
     m_dec.stop();
@@ -182,6 +195,7 @@ void SstvDecoderWorker::stopImage()
 
 void SstvDecoderWorker::resetDecoder()
 {
+    m_pendingManual = -1;
     m_dec.reset();
     emitStats();
 }

@@ -1328,7 +1328,15 @@ static void runSstvRedecode()
         const size_t n = std::min<size_t>(4800, a.size() - pos);
         eng->pushAudio(QVector<float>(a.begin() + std::ptrdiff_t(pos), a.begin() + std::ptrdiff_t(pos + n)), float(fs));
     }
-    CHECK(waitFor([&] { return eng->keptSeconds() > 36.0; }, 20000));
+    // Stats come with the audio (every 200 ms): keep a little silence going while waiting.
+    const QVector<float> hush(2400, 0.0f);
+    CHECK(waitFor(
+        [&]
+        {
+            eng->pushAudio(hush, float(fs));
+            return eng->keptSeconds() > 36.0;
+        },
+        20000));
     std::printf("  kept %.1f s, receiving %s as %s\n",
                 eng->keptSeconds(),
                 eng->receiving() ? "yes" : "no",

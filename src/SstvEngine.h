@@ -68,6 +68,7 @@ private:
     QImage snapshot() const;
     void emitStats();
     SstvDecoder m_dec;
+    int m_pendingManual = -1; // Start now before any audio: started when the sample rate is known
     QElapsedTimer m_updateTimer, m_statsTimer;
     bool m_pending = false;
 };

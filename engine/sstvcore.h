@@ -134,6 +134,10 @@ public:
     SstvDecoder();
 
     void setSampleRate(double fs);
+    double sampleRate() const
+    {
+        return m_fs; // 0 until the first audio
+    }
     // Manual slant trim, parts per million of the line period (sound-card clock error).
     void setSlantPpm(double ppm)
     {
