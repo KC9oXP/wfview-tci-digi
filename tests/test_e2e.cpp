@@ -962,13 +962,15 @@ static void runDecodeOnSend()
                 QApplication::sendEvent(box, &release);
                 pump(150); // typing, with gaps (diddle / mark in between)
             }
-            CHECK(box->toPlainText().isEmpty()); // went out, not into the box
+            std::printf("  type box while keyed: [%s]\n", qPrintable(box->toPlainText()));
+            CHECK(box->toPlainText() == typed); // shown in the box as it goes out
             CHECK(waitFor([&] { return echo.contains(typed); }, 8000));
             std::printf("  RTTY typed live while keyed, echo: %s\n", qPrintable(echo.simplified()));
             CHECK(rtty->transmitting()); // TX stays keyed until RX
             rtty->finishTx();
             CHECK(waitFor([&] { return !client->radioTransmitting(); }, 5000));
             QObject::disconnect(conn);
+            CHECK(box->toPlainText().isEmpty()); // taken out at RX: not sent twice
             // Not keyed: typing fills the box as before.
             QKeyEvent press(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, QStringLiteral("A"));
             QApplication::sendEvent(box, &press);

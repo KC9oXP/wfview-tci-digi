@@ -53,6 +53,10 @@ private:
     QWidget *buildTx();
     void updateScopeIdle();
     void updateModeWarning();
+    // Typing while transmitting: each key goes out at once and is shown at the end of the
+    // box in the "sent" colour; that part is taken out again when the transmission ends.
+    void liveType(const QString &s);
+    void endLive();
 
     RttyEngine *m_rtty;
     QSettings *m_settings;
@@ -88,6 +92,7 @@ private:
     QLineEdit *m_call = nullptr;
     QList<QPushButton *> m_macroButtons;
     QPlainTextEdit *m_txText = nullptr;
+    int m_liveStart = -1; // where the text typed live starts in the box (-1: none)
     QPushButton *m_send = nullptr;
     QPushButton *m_txBtn = nullptr;
     QPushButton *m_rxBtn = nullptr;

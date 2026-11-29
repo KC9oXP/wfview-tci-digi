@@ -19,6 +19,9 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QTextDocument>
+#include <QTextCharFormat>
+#include <QTextCursor>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -594,6 +597,8 @@ void RttyPanel::syncStats()
 
 void RttyPanel::syncTransmitting(bool on)
 {
+    if (!m_rtty->transmitting())
+        endLive(); // the live-typed text went out: not left in the box to be sent again
     m_send->setEnabled(m_canTx);
     m_txBtn->setEnabled(m_canTx && !on);
     m_rxBtn->setEnabled(on);
@@ -628,12 +633,19 @@ void RttyPanel::addNote(const QString &text)
 
 void RttyPanel::sendTyped()
 {
-    const QString t = m_txText->toPlainText();
+    // Only what was not already sent live (typed before it, or before keying up).
+    QString t = m_txText->toPlainText();
+    if (m_liveStart >= 0)
+        t = t.left(m_liveStart);
     if (t.trimmed().isEmpty())
         return;
     m_rtty->send(t.endsWith(QLatin1Char('\n')) ? t : t + QLatin1Char(' '));
     if (m_rtty->transmitting())
+    {
         m_txText->clear();
+        m_liveStart = -1;
+        m_txText->setCurrentCharFormat(QTextCharFormat());
+    }
 }
 
 bool RttyPanel::eventFilter(QObject *obj, QEvent *event)
@@ -652,13 +664,19 @@ bool RttyPanel::eventFilter(QObject *obj, QEvent *event)
         {
             if (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter)
             {
-                m_rtty->send(QStringLiteral("\n"));
+                liveType(QStringLiteral("\n"));
                 return true;
             }
+            // Text already sent cannot be taken back: no Backspace / Delete into it.
+            const int pos = m_txText->textCursor().position();
+            if (m_liveStart >= 0
+                && ((ke->key() == Qt::Key_Backspace && pos > m_liveStart)
+                    || (ke->key() == Qt::Key_Delete && pos >= m_liveStart)))
+                return true;
             const QString t = ke->text();
             if (t.size() == 1 && t.at(0).isPrint())
             {
-                m_rtty->send(t);
+                liveType(t);
                 return true;
             }
         }
@@ -730,4 +748,30 @@ void RttyPanel::editMacros()
         return;
     for (int i = 0; i < RttyEngine::kMacroCount; ++i)
         m_rtty->setMacro(i, names[i]->text(), texts[i]->toPlainText());
+}
+
+void RttyPanel::liveType(const QString &s)
+{
+    m_rtty->send(s);
+    QTextCursor c(m_txText->document());
+    c.movePosition(QTextCursor::End);
+    if (m_liveStart < 0)
+        m_liveStart = c.position();
+    QTextCharFormat sent;
+    sent.setForeground(QColor(230, 90, 90)); // sent, as fldigi shows it
+    c.insertText(s, sent);
+    m_txText->setTextCursor(c);
+    m_txText->ensureCursorVisible();
+}
+
+void RttyPanel::endLive()
+{
+    if (m_liveStart < 0)
+        return;
+    QTextCursor c(m_txText->document());
+    c.setPosition(std::min(m_liveStart, m_txText->document()->characterCount() - 1));
+    c.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
+    c.removeSelectedText();
+    m_liveStart = -1;
+    m_txText->setCurrentCharFormat(QTextCharFormat());
 }
