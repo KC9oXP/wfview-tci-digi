@@ -14,6 +14,9 @@
 //     returns. New text does not move a scrolled-back view.
 //   - render() draws any stretch of it for saving as a picture.
 
+#include "hellcolours.h"
+
+#include <QColor>
 #include <QImage>
 #include <QVector>
 #include <QWidget>
@@ -59,6 +62,17 @@ public:
     QImage render(qint64 from, qint64 to, int perStrip, int zoom) const;
     static constexpr int kKeepSeconds = 1800;
 
+    // Background (no signal) and ink (full signal) of the display and of saved pictures.
+    hellcolours::Rgb background() const
+    {
+        return m_backRgb;
+    }
+    hellcolours::Rgb ink() const
+    {
+        return m_inkRgb;
+    }
+    void setColours(const hellcolours::Rgb &background, const hellcolours::Rgb &ink);
+
 public slots:
     void addColumns(const QVector<float> &cols);
     void setZoom(int z); // pixels per half-pixel row, 1..4
@@ -97,6 +111,10 @@ private:
     qint64 m_dropped = 0; // half-pixels dropped from the front
     qint64 m_colBase = 0; // column that starts the first strip (set by Clear)
     int m_zoom = 2;
+    hellcolours::Rgb m_backRgb = hellcolours::kBuiltIn[0].back;
+    hellcolours::Rgb m_inkRgb = hellcolours::kBuiltIn[0].ink;
+    QColor m_bg = QColor(16, 18, 20);
+    QRgb m_lut[256] = {}; // pixel for level 0..255
     double m_gain = 1.5;
     bool m_autoAlign = true;
     int m_autoShift = 0;

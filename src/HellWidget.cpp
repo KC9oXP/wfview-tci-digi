@@ -12,7 +12,6 @@
 namespace
 {
 constexpr int kGap = 4; // pixels between strips
-const QColor kBack(16, 18, 20);
 constexpr int kAlignEvery = 35; // columns (2 s) between automatic alignment checks
 } // namespace
 
@@ -29,6 +28,21 @@ HellWidget::HellWidget(QWidget *parent)
                                          " border: 1px solid #c08030; border-radius: 3px; padding: 2px 10px; }"));
     m_live->hide();
     connect(m_live, &QPushButton::clicked, this, &HellWidget::goLive);
+    setColours(m_backRgb, m_inkRgb);
+}
+
+void HellWidget::setColours(const hellcolours::Rgb &background, const hellcolours::Rgb &ink)
+{
+    m_backRgb = background;
+    m_inkRgb = ink;
+    m_bg = QColor(background.r, background.g, background.b);
+    for (int i = 0; i < 256; ++i)
+    {
+        const hellcolours::Rgb c = hellcolours::blend(background, ink, i / 255.0);
+        m_lut[i] = qRgb(c.r, c.g, c.b);
+    }
+    m_dirty = true;
+    update();
 }
 
 QSize HellWidget::sizeHint() const
@@ -284,10 +298,7 @@ void HellWidget::drawColumn(QImage &img, int x, int top, qint64 col, int zoom) c
     for (int copy = 0; copy < 2; ++copy)
         for (int r = 0; r < hell::kRows; ++r)
         {
-            const double v = std::clamp(value(col, r) * m_gain - 0.15, 0.0, 1.0);
-            const int g = int(std::pow(v, 0.8) * 235.0);
-            const QRgb px
-                = qRgb(kBack.red() + g * 230 / 235, kBack.green() + g * 220 / 235, kBack.blue() + g * 160 / 235);
+            const QRgb px = m_lut[int(std::lround(hellcolours::level(value(col, r) * m_gain) * 255.0))];
             // bottom-first column: row 0 at the bottom of each copy
             const int y0 = top + (copy == 0 ? hell::kRows : 2 * hell::kRows) * zoom - (r + 1) * zoom;
             for (int dy = 0; dy < zoom; ++dy)
@@ -313,7 +324,7 @@ QImage HellWidget::render(qint64 from, qint64 to, int perStrip, int zoom) const
     const int strips = int((to - from + perStrip - 1) / perStrip);
     const int sh = 2 * hell::kRows * zoom + kGap;
     QImage img(perStrip * 2 * zoom, strips * sh, QImage::Format_RGB32);
-    img.fill(kBack);
+    img.fill(m_bg);
     for (qint64 c = from; c < to; ++c)
     {
         const int k = int((c - from) / perStrip);
@@ -328,7 +339,7 @@ void HellWidget::paintEvent(QPaintEvent *)
     {
         if (m_canvas.size() != size())
             m_canvas = QImage(std::max(1, width()), std::max(1, height()), QImage::Format_RGB32);
-        m_canvas.fill(kBack);
+        m_canvas.fill(m_bg);
         const int cps = columnsPerStrip();
         const int vis = visibleStrips();
         const qint64 newest = newestStrip();

@@ -45,6 +45,8 @@ jobs:
           ./test_sstv
           g++ -std=c++17 -O2 -Wall -Iengine tests/test_sstvboxes.cpp -o test_sstvboxes
           ./test_sstvboxes
+          g++ -std=c++17 -O2 -Wall -Iengine tests/test_hellcolours.cpp -o test_hellcolours
+          ./test_hellcolours
           g++ -std=c++17 -O2 -Wall -Iengine tests/test_rstparse.cpp -o test_rstparse
           ./test_rstparse
           g++ -std=c++17 -O2 -Wall -Iengine tests/test_squelch.cpp engine/pskcore.cpp engine/rttycore.cpp engine/rttytxsource.cpp -o test_squelch

@@ -258,6 +258,10 @@ and a **squelch meter**.
   as well.
 - The last 30 minutes are kept: mouse wheel or PgUp scrolls back (*Live* returns),
   *Save picture* writes a PNG, *Auto-save* keeps one in the logs folder.
+- *Colours*: Default (warm white), Black and white, Paper (black on white), CRT amber,
+  Phosphor green, and three of your own (Custom 1-3: pick one, *Edit...* sets its text and
+  background colour and its name, optionally starting from a built-in one). Saved pictures
+  use the same colours.
 
 ### Olivia and Contestia (receive and transmit)
 
@@ -818,6 +822,7 @@ g++ -std=c++17 -O2 -Isrc -Iengine -Iengine/ggmorse/include tests/test_cw.cpp src
 g++ -std=c++17 -O2 -Iengine tests/test_psk.cpp engine/pskcore.cpp -o test_psk
 g++ -std=c++17 -O2 -Iengine tests/test_pskmulti.cpp engine/pskmultidecoder.cpp engine/pskcore.cpp engine/spectrum.cpp -o test_pskmulti
 g++ -std=c++17 -O2 -Iengine tests/test_hell.cpp engine/hellcore.cpp -o test_hell
+g++ -std=c++17 -O2 -Iengine tests/test_hellcolours.cpp -o test_hellcolours
 # CW transmit (keyer timing, key clicks, prosigns, loopback through the CW decoder)
 g++ -std=c++17 -O2 -Isrc -Iengine -Iengine/ggmorse/include tests/test_cwtx.cpp engine/cwtxcore.cpp engine/modemtxsource.cpp engine/pskcore.cpp engine/hellcore.cpp engine/ggmorse/src/ggmorse.cpp engine/ggmorse/src/resampler.cpp -o test_cwtx
 # SSTV, WEFAX, NAVTEX / AMTOR FEC, Olivia / Contestia, WWV

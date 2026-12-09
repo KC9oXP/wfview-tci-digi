@@ -43,6 +43,7 @@ HEADERS += \
     ../src/QsoLog.h \
     ../src/ImageView.h \
     ../engine/sstvboxes.h \
+    ../engine/hellcolours.h \
     ../src/OliviaEngine.h \
     ../src/OliviaPanel.h \
     ../src/Mt63Engine.h \

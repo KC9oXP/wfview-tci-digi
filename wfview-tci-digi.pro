@@ -109,6 +109,7 @@ HEADERS += \
     engine/audioresampler.h \
     engine/fmdemod.h \
     engine/sstvboxes.h \
+    engine/hellcolours.h \
     engine/sstvcore.h \
     engine/wefaxcore.h \
     engine/navtexcore.h \

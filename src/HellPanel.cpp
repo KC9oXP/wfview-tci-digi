@@ -5,9 +5,15 @@
 #include "HellWidget.h"
 #include "UiStyle.h"
 #include "WaterfallWidget.h"
+#include "hellcolours.h"
 
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLineEdit>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
@@ -35,6 +41,7 @@ HellPanel::HellPanel(HellEngine *engine, QSettings *settings, QWidget *parent)
     auto *rv = new QVBoxLayout(rxBox);
     rv->setContentsMargins(0, 0, 0, 0);
     m_rx = new HellWidget();
+    m_rx->setObjectName(QStringLiteral("hellRx"));
     m_rx->setToolTip(tr("Received Feld Hell, each column drawn twice so drifting text stays readable. "
                         "Slanted text: adjust RX trim. Letters cut in half: Align (Auto, or Shift).\n"
                         "Mouse wheel / PgUp: back through the last 30 minutes; Live or End: newest."));
@@ -55,6 +62,17 @@ HellPanel::HellPanel(HellEngine *engine, QSettings *settings, QWidget *parent)
     m_shiftInfo = new QLabel();
     r2->addWidget(m_shiftInfo);
     r2->addStretch(1);
+    r2->addWidget(new QLabel(tr("Colours")));
+    m_colours = new QComboBox();
+    m_colours->setObjectName(QStringLiteral("hellColours"));
+    m_colours->setToolTip(tr("Colours of the receive display (and of saved pictures). Custom 1-3 are your own: "
+                             "pick one and press Edit... to set its colours and name."));
+    r2->addWidget(m_colours);
+    m_editColours = new QPushButton(tr("Edit..."));
+    m_editColours->setObjectName(QStringLiteral("hellEditColours"));
+    m_editColours->setToolTip(tr("Set the text and background colours and the name of the custom colours picked."));
+    r2->addWidget(m_editColours);
+    r2->addSpacing(12);
     auto *save = new QPushButton(tr("Save picture"));
     save->setToolTip(tr("Save everything received (up to 30 minutes) as a PNG in the logs folder."));
     r2->addWidget(save);
@@ -87,6 +105,25 @@ HellPanel::HellPanel(HellEngine *engine, QSettings *settings, QWidget *parent)
     else
         m_autoSave->setChecked(true);
     syncAlign();
+    fillColours();
+    {
+        const QString key = m_settings ? m_settings->value(QStringLiteral("Hell/Colours"), QStringLiteral("default")).toString()
+                                       : QStringLiteral("default");
+        const int i = m_colours->findData(key);
+        m_colours->setCurrentIndex(i >= 0 ? i : 0);
+        applyColours(m_colours->currentData().toString());
+    }
+    connect(m_colours,
+            &QComboBox::activated,
+            this,
+            [this](int i)
+            {
+                const QString key = m_colours->itemData(i).toString();
+                if (m_settings)
+                    m_settings->setValue(QStringLiteral("Hell/Colours"), key);
+                applyColours(key);
+            });
+    connect(m_editColours, &QPushButton::clicked, this, &HellPanel::editCustomColours);
 
     connect(m_autoAlign,
             &QCheckBox::toggled,
@@ -282,6 +319,200 @@ void HellPanel::syncAlign()
     m_autoAlign->setChecked(m_rx->autoAlign());
     m_shift->setValue(m_rx->manualShift());
     m_shiftInfo->setText(tr("(in use: %1)").arg(m_rx->rowShift()));
+}
+
+namespace
+{
+// Built-in scheme names as literals, so lupdate finds them.
+QString schemeName(const hellcolours::Scheme &sc)
+{
+    const QString k = QString::fromLatin1(sc.key);
+    if (k == QLatin1String("default"))
+        return HellPanel::tr("Default (warm white)");
+    if (k == QLatin1String("bw"))
+        return HellPanel::tr("Black and white (white on black)");
+    if (k == QLatin1String("paper"))
+        return HellPanel::tr("Paper (black on white)");
+    if (k == QLatin1String("amber"))
+        return HellPanel::tr("CRT amber");
+    if (k == QLatin1String("green"))
+        return HellPanel::tr("Phosphor green");
+    return QString::fromLatin1(sc.name);
+}
+
+hellcolours::Rgb rgbSetting(QSettings *s, const QString &key, const hellcolours::Rgb &fallback)
+{
+    hellcolours::Rgb c = fallback;
+    if (s && !hellcolours::fromHex(s->value(key).toString().toStdString(), c))
+        c = fallback;
+    return c;
+}
+
+QColor toQColor(const hellcolours::Rgb &c)
+{
+    return QColor(c.r, c.g, c.b);
+}
+
+hellcolours::Rgb fromQColor(const QColor &c)
+{
+    return {c.red(), c.green(), c.blue()};
+}
+
+void paintSwatch(QPushButton *b, const hellcolours::Rgb &c)
+{
+    const QColor q = toQColor(c);
+    const QColor text = q.lightness() > 128 ? Qt::black : Qt::white;
+    b->setStyleSheet(QStringLiteral("QPushButton { background-color: %1; color: %2; border: 1px solid #808080; "
+                                    "border-radius: 3px; padding: 3px 12px; }")
+                         .arg(q.name(), text.name()));
+    b->setText(q.name());
+}
+} // namespace
+
+QString HellPanel::customName(int slot) const
+{
+    const QString def = tr("Custom %1").arg(slot + 1);
+    if (!m_settings)
+        return def;
+    const QString n
+        = m_settings->value(QStringLiteral("Hell/Custom%1/Name").arg(slot + 1)).toString().trimmed();
+    return n.isEmpty() ? def : n;
+}
+
+void HellPanel::fillColours()
+{
+    const QString cur = m_colours->currentData().toString();
+    const QSignalBlocker b(m_colours);
+    m_colours->clear();
+    for (const hellcolours::Scheme &sc : hellcolours::kBuiltIn)
+        m_colours->addItem(schemeName(sc), QString::fromLatin1(sc.key));
+    m_colours->insertSeparator(m_colours->count());
+    for (int i = 0; i < hellcolours::kCustomSlots; ++i)
+        m_colours->addItem(customName(i), QString::fromStdString(hellcolours::customKey(i)));
+    const int i = m_colours->findData(cur);
+    if (i >= 0)
+        m_colours->setCurrentIndex(i);
+}
+
+
+void HellPanel::applyColours(const QString &key)
+{
+    const std::string k = key.toStdString();
+    if (const hellcolours::Scheme *sc = hellcolours::builtIn(k))
+        m_rx->setColours(sc->back, sc->ink);
+    else if (const int slot = hellcolours::customIndex(k); slot >= 0)
+    {
+        const hellcolours::Scheme d = hellcolours::defaultScheme();
+        const QString base = QStringLiteral("Hell/Custom%1/").arg(slot + 1);
+        m_rx->setColours(rgbSetting(m_settings, base + QStringLiteral("Back"), d.back),
+                         rgbSetting(m_settings, base + QStringLiteral("Ink"), d.ink));
+    }
+    else
+        m_rx->setColours(hellcolours::kBuiltIn[0].back, hellcolours::kBuiltIn[0].ink);
+    m_editColours->setEnabled(hellcolours::customIndex(k) >= 0);
+}
+
+void HellPanel::editCustomColours()
+{
+    const QString key = m_colours->currentData().toString();
+    const int slot = hellcolours::customIndex(key.toStdString());
+    if (slot < 0)
+        return;
+    const hellcolours::Rgb oldBack = m_rx->background(), oldInk = m_rx->ink();
+    hellcolours::Rgb back = oldBack, ink = oldInk;
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Hell receive colours: %1").arg(customName(slot)));
+    auto *f = new QFormLayout(&dlg);
+    auto *name = new QLineEdit(customName(slot));
+    name->setMaxLength(30);
+    f->addRow(tr("Name"), name);
+    auto *startRow = new QHBoxLayout();
+    auto *start = new QComboBox();
+    for (const hellcolours::Scheme &sc : hellcolours::kBuiltIn)
+        start->addItem(schemeName(sc), QString::fromLatin1(sc.key));
+    auto *copy = new QPushButton(tr("Copy"));
+    copy->setToolTip(tr("Start from these colours."));
+    startRow->addWidget(start, 1);
+    startRow->addWidget(copy);
+    f->addRow(tr("Start from"), startRow);
+    auto *inkBtn = new QPushButton();
+    auto *backBtn = new QPushButton();
+    f->addRow(tr("Text"), inkBtn);
+    f->addRow(tr("Background"), backBtn);
+    auto *warn = new QLabel(tr("The text hardly stands out from the background."));
+    warn->setStyleSheet(QStringLiteral("color: #e0a040;"));
+    f->addRow(QString(), warn);
+    auto *note = new QLabel(tr("The receive display shows the colours as you pick them."));
+    note->setWordWrap(true);
+    f->addRow(QString(), note);
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    f->addRow(bb);
+
+    auto refresh = [&]()
+    {
+        paintSwatch(inkBtn, ink);
+        paintSwatch(backBtn, back);
+        warn->setVisible(hellcolours::contrast(back, ink) < hellcolours::kLowContrast);
+        m_rx->setColours(back, ink);
+    };
+    refresh();
+    connect(copy,
+            &QPushButton::clicked,
+            &dlg,
+            [&]()
+            {
+                if (const hellcolours::Scheme *sc = hellcolours::builtIn(start->currentData().toString().toStdString()))
+                {
+                    back = sc->back;
+                    ink = sc->ink;
+                    refresh();
+                }
+            });
+    connect(inkBtn,
+            &QPushButton::clicked,
+            &dlg,
+            [&]()
+            {
+                const QColor c = QColorDialog::getColor(toQColor(ink), &dlg, tr("Text colour"));
+                if (c.isValid())
+                {
+                    ink = fromQColor(c);
+                    refresh();
+                }
+            });
+    connect(backBtn,
+            &QPushButton::clicked,
+            &dlg,
+            [&]()
+            {
+                const QColor c = QColorDialog::getColor(toQColor(back), &dlg, tr("Background colour"));
+                if (c.isValid())
+                {
+                    back = fromQColor(c);
+                    refresh();
+                }
+            });
+    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted)
+    {
+        m_rx->setColours(oldBack, oldInk);
+        return;
+    }
+    if (m_settings)
+    {
+        const QString base = QStringLiteral("Hell/Custom%1/").arg(slot + 1);
+        const QString n = name->text().trimmed();
+        if (n.isEmpty() || n == tr("Custom %1").arg(slot + 1))
+            m_settings->remove(base + QStringLiteral("Name"));
+        else
+            m_settings->setValue(base + QStringLiteral("Name"), n);
+        m_settings->setValue(base + QStringLiteral("Back"), QString::fromStdString(hellcolours::toHex(back)));
+        m_settings->setValue(base + QStringLiteral("Ink"), QString::fromStdString(hellcolours::toHex(ink)));
+    }
+    fillColours();
+    applyColours(key);
 }
 
 void HellPanel::syncSettings()

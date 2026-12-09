@@ -38,6 +38,11 @@ protected:
 private:
     QWidget *buildTop();
     void syncAlign();
+    // Receive display colours: built-in schemes and three custom slots.
+    void fillColours();
+    void applyColours(const QString &key);
+    void editCustomColours();
+    QString customName(int slot) const;
 
     HellEngine *m_hell;
     QPushButton *m_decode = nullptr;
@@ -52,6 +57,8 @@ private:
     QSpinBox *m_shift = nullptr;
     QLabel *m_shiftInfo = nullptr;
     QCheckBox *m_autoSave = nullptr;
+    QComboBox *m_colours = nullptr;
+    QPushButton *m_editColours = nullptr;
     qint64 m_savedTo = 0; // last column auto-saved
     bool m_wasDecoding = false;
 };

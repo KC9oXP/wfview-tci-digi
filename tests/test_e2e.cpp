@@ -13,6 +13,8 @@
 #include "CwTxEngine.h"
 #include "FreqEdit.h"
 #include "HellEngine.h"
+#include "HellPanel.h"
+#include "HellWidget.h"
 #include "LogUploader.h"
 #include "MainWindow.h"
 #include "MemoriesDialog.h"
@@ -2680,6 +2682,67 @@ static void runLogToTabs()
     CHECK(rtty->report() == QLatin1String("589"));
 }
 
+// 0.9.24: Feld Hell receive colours: built-in schemes and saved custom slots.
+static void runHellColours()
+{
+    std::printf("\n=== 0.9.24: Hell receive colours ===\n");
+    QTemporaryDir tmp;
+    QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("Hell/Colours"), QStringLiteral("custom2"));
+    settings.setValue(QStringLiteral("Hell/Custom2/Name"), QStringLiteral("My amber"));
+    settings.setValue(QStringLiteral("Hell/Custom2/Back"), QStringLiteral("#000000"));
+    settings.setValue(QStringLiteral("Hell/Custom2/Ink"), QStringLiteral("#ffb000"));
+    HellEngine hell;
+    HellPanel panel(&hell, &settings);
+    panel.resize(900, 600);
+    auto *combo = panel.findChild<QComboBox *>(QStringLiteral("hellColours"));
+    auto *edit = panel.findChild<QPushButton *>(QStringLiteral("hellEditColours"));
+    auto *rx = panel.findChild<HellWidget *>(QStringLiteral("hellRx"));
+    CHECK(combo && edit && rx);
+    if (!combo || !edit || !rx)
+        return;
+    std::printf("  colours shown: %s\n", qPrintable(combo->currentText()));
+    CHECK(combo->currentText() == QStringLiteral("My amber"));
+    CHECK(combo->findText(QStringLiteral("CRT amber")) >= 0);
+    CHECK(combo->findText(QStringLiteral("Phosphor green")) >= 0);
+    CHECK(combo->findText(QStringLiteral("Black and white (white on black)")) >= 0);
+    CHECK(combo->findText(QStringLiteral("Custom 1")) >= 0 && combo->findText(QStringLiteral("Custom 3")) >= 0);
+    CHECK((rx->ink() == hellcolours::Rgb{255, 176, 0}) && (rx->background() == hellcolours::Rgb{0, 0, 0}));
+    CHECK(edit->isEnabled());
+
+    // 20 full columns, then 20 empty: the saved picture uses the colours
+    QVector<float> cols;
+    for (int c = 0; c < 40; ++c)
+        for (int r = 0; r < hell::kRows; ++r)
+            cols << (c < 20 ? 1.0f : 0.0f);
+    rx->addColumns(cols);
+    const QImage img = rx->render(rx->firstColumn(), rx->endColumn(), 40, 1);
+    CHECK(!img.isNull());
+    if (!img.isNull())
+    {
+        const QRgb ink = img.pixel(5, 5), back = img.pixel(70, 5);
+        std::printf("  picture: ink %s, background %s\n",
+                    qPrintable(QColor(ink).name()),
+                    qPrintable(QColor(back).name()));
+        CHECK(QColor(ink).name() == QStringLiteral("#ffb000"));
+        CHECK(QColor(back).name() == QStringLiteral("#000000"));
+    }
+
+    // picking a built-in scheme: saved, applied, Edit... off
+    const int green = combo->findData(QStringLiteral("green"));
+    CHECK(green >= 0);
+    combo->setCurrentIndex(green);
+    emit combo->activated(green);
+    CHECK(settings.value(QStringLiteral("Hell/Colours")).toString() == QStringLiteral("green"));
+    CHECK((rx->ink() == hellcolours::Rgb{51, 255, 51}));
+    CHECK(!edit->isEnabled());
+    // an unknown saved key falls back to the default
+    settings.setValue(QStringLiteral("Hell/Colours"), QStringLiteral("nonsense"));
+    HellPanel panel2(&hell, &settings);
+    auto *rx2 = panel2.findChild<HellWidget *>(QStringLiteral("hellRx"));
+    CHECK(rx2 && (rx2->ink() == hellcolours::kBuiltIn[0].ink));
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -2714,6 +2777,7 @@ int main(int argc, char *argv[])
     runMacroMigration();
     runSquelch();
     runSstvBoxes();
+    runHellColours();
     runSstvRedecode();
     runWwv();
     runMemories();
