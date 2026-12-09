@@ -7,6 +7,7 @@
 
 #include <QElapsedTimer>
 #include <QMainWindow>
+#include <QPointer>
 #include <QTimer>
 #include <cmath>
 
@@ -61,6 +62,7 @@ class RttyPanel;
 class SpectrumEngine;
 class RsidEngine;
 class TxPowerWatch;
+class QMessageBox;
 class TxTools;
 class CallLookup;
 class UpdateCheck;
@@ -95,7 +97,6 @@ private slots:
 
 private:
     QWidget *buildConnectionBar();
-    QWidget *buildTxHint();
     // Frequency presets for the tab showing (connection bar combo).
     struct Preset
     {
@@ -143,6 +144,18 @@ private:
     QString alcKey() const;
     void loadAlcLimit();
     void editAlcLimit();
+    // TX output alarm: the radio keyed for one of our transmissions but put
+    // out less than the threshold (wrong data mode / DATA MOD input).
+    enum class PowerAlarmState
+    {
+        Stopped, // the alarm stopped transmitting
+        Running, // warn only: still transmitting, the user chooses
+        Ended // warn only: the transmission has ended since
+    };
+    void loadPowerAlarm();
+    void editPowerAlarm();
+    void onNoPower(double maxW);
+    void showPowerAlarm(PowerAlarmState state);
     void buildLogDock();
     void buildMenus();
     void buildFileMenu();
@@ -229,8 +242,6 @@ private:
     QComboBox *m_mode = nullptr;
     QLabel *m_txLamp = nullptr;
     QLabel *m_txMeter = nullptr;
-    QWidget *m_txHint = nullptr;
-    bool m_hintDismissed = false;
     QPushButton *m_logBtn = nullptr;
     QAction *m_sessionAct = nullptr;
     QComboBox *m_presetBox = nullptr;
@@ -247,6 +258,10 @@ private:
     QTimer m_txLimit;
     int m_txLimitMin = 5;
     TxPowerWatch *m_powerWatch = nullptr;
+    bool m_powerAlarmStop = true; // stop transmitting (true) or only warn
+    QPointer<QMessageBox> m_powerAlarmBox;
+    PowerAlarmState m_powerAlarmState = PowerAlarmState::Stopped;
+    double m_powerAlarmMaxW = 0.0;
     QTabWidget *m_tabs = nullptr;
     QWidget *m_tabDivider = nullptr; // "Read only" tab: transmit tabs left of it, receive-only right
     bool m_arrangingTabs = false;

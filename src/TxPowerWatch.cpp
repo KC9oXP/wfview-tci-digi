@@ -44,6 +44,8 @@ void TxPowerWatch::setRadioTransmitting(bool on)
         m_checkTimer.stop();
         if (m_since.isValid() && m_since.elapsed() >= kCheckAfterMs)
             check();
+        if (m_ours)
+            m_lastMaxPower = m_maxPower;
         m_ours = false;
         if (m_alcHigh)
         {
@@ -56,11 +58,14 @@ void TxPowerWatch::setRadioTransmitting(bool on)
 
 void TxPowerWatch::onSensors(double alc, double power, double swr)
 {
+    m_sensorsSeen = true;
     if (!m_radioTx)
         return;
     ++m_reports;
     m_maxPower = std::max(m_maxPower, power);
-    if (!m_powerSeen && power >= kNoPower)
+    if (m_ours)
+        m_lastMaxPower = m_maxPower;
+    if (!m_powerSeen && power >= m_threshold)
     {
         m_powerSeen = true;
         emit powerSeen();
@@ -84,8 +89,10 @@ void TxPowerWatch::onSensors(double alc, double power, double swr)
 
 void TxPowerWatch::check()
 {
-    if (m_warned || !m_ours || m_reports < kMinReports || m_maxPower >= kNoPower)
+    if (!m_enabled || m_warned || !m_ours || !m_sensorsSeen || m_maxPower >= m_threshold)
         return;
+    // Few or no readings this time still count: the server is known to send
+    // them, and a send-on-change server says nothing while the radio sits at 0 W.
     m_warned = true;
-    emit noPower();
+    emit noPower(m_maxPower);
 }

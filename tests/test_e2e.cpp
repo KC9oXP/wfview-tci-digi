@@ -279,6 +279,49 @@ static void runSession(bool stopRxWhileTx)
     CHECK(cwEcho.contains(QStringLiteral("W6EL DE KC9OXP KC9OXP K")));
     CHECK(noPower == 1); // CW had power
 
+    // ---- 0.9.24 TX output alarm: on/off, threshold, send-on-change servers
+    {
+        double lastMax = -1.0;
+        QObject::connect(&watch, &TxPowerWatch::noPower, [&lastMax](double w) { lastMax = w; });
+        auto pskOver = [&](const QString &text)
+        {
+            psk.send(text);
+            CHECK(waitFor([&] { return !psk.transmitting(); }, 30000));
+            CHECK(waitFor([&] { return !client.radioTransmitting(); }, 1000));
+        };
+        // turned off as a whole: nothing, even with no output
+        watch.setEnabled(false);
+        server.muteTx = true;
+        pskOver(QStringLiteral("alarm off test alarm off test\n"));
+        std::printf("  alarm off, muted radio: noPower fired %d (still 1)\n", noPower);
+        CHECK(noPower == 1);
+        watch.setEnabled(true);
+        // a server that only reports changed readings sends nothing while the radio sits at 0 W
+        server.alcOnChangeOnly = true;
+        const int reportsBefore = server.txSensorReports;
+        pskOver(QStringLiteral("on change test on change test\n"));
+        std::printf("  send-on-change, muted radio: %d reports this over, noPower fired %d, max %.1f W\n",
+                    server.txSensorReports - reportsBefore,
+                    noPower,
+                    lastMax);
+        CHECK(server.txSensorReports - reportsBefore <= 1);
+        CHECK(noPower == 2);
+        CHECK(lastMax == 0.0);
+        server.alcOnChangeOnly = false;
+        server.muteTx = false;
+        // alarm level above what the radio puts out: trips with the measured power
+        watch.setThreshold(150.0);
+        pskOver(QStringLiteral("threshold test threshold test\n"));
+        std::printf("  alarm below 150 W, radio at %.1f W: noPower fired %d\n", lastMax, noPower);
+        CHECK(noPower == 3);
+        CHECK(lastMax > 5.0 && lastMax < 150.0);
+        CHECK(watch.lastMaxPower() > 5.0);
+        // back to the default: real output, no alarm
+        watch.setThreshold(TxPowerWatch::kNoPower);
+        pskOver(QStringLiteral("normal test normal test\n"));
+        CHECK(noPower == 3);
+    }
+
     // ---- transmit
     rtty.setMyCall(QStringLiteral("KC9OXP"));
     rtty.setCall(QStringLiteral("W6EL"));

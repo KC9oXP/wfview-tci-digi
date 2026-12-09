@@ -85,12 +85,14 @@
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QDoubleSpinBox>
 #include <QStatusBar>
 #include <QStyleFactory>
 #include <QEvent>
@@ -214,6 +216,7 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     m_txLimitMin = std::clamp(m_settings->value(QStringLiteral("Tx/LimitMinutes"), 5).toInt(), 0, 60);
     m_powerWatch = new TxPowerWatch(this);
     m_powerWatch->setAlcLimit(m_settings->value(QStringLiteral("Tx/AlcWarn"), 1.0).toDouble());
+    loadPowerAlarm();
 
     // TX audio comes from whichever mode is transmitting (only one can: see
     // onTransmitRequested). RTTY renders silence when idle.
@@ -236,7 +239,6 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     auto *central = new QWidget();
     auto *v = new QVBoxLayout(central);
     v->addWidget(buildConnectionBar());
-    v->addWidget(buildTxHint());
 
     // Transmit-capable modes on the left, then a "Read only" divider and the
     // receive-only modes, so it is clear which tabs can transmit.
@@ -555,17 +557,7 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     connect(m_client, &TciClient::radioTransmitChanged, m_tools, &TxTools::setRadioTransmitting);
     connect(m_client, &TciClient::radioTransmitChanged, m_powerWatch, &TxPowerWatch::setRadioTransmitting);
     connect(m_powerWatch, &TxPowerWatch::readout, m_txMeter, &QLabel::setText);
-    connect(m_powerWatch,
-            &TxPowerWatch::noPower,
-            this,
-            [this]()
-            {
-                log(tr("Radio reported no output power while transmitting (normal at very low power settings; "
-                       "otherwise check its data mode and DATA MOD input, LAN/USB)."));
-                if (!m_hintDismissed)
-                    m_txHint->show();
-            });
-    connect(m_powerWatch, &TxPowerWatch::powerSeen, m_txHint, &QWidget::hide);
+    connect(m_powerWatch, &TxPowerWatch::noPower, this, &MainWindow::onNoPower);
     connect(m_powerWatch,
             &TxPowerWatch::alcHigh,
             this,
@@ -717,44 +709,6 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
 }
 
 MainWindow::~MainWindow() = default;
-
-QWidget *MainWindow::buildTxHint()
-{
-    m_txHint = new QWidget();
-    m_txHint->setObjectName(QStringLiteral("txHint"));
-    m_txHint->setStyleSheet(QStringLiteral("#txHint { background-color: #3e3420; border-radius: 3px; }"));
-    auto *h = new QHBoxLayout(m_txHint);
-    h->setContentsMargins(8, 4, 4, 4);
-    auto *text = new QLabel(
-        tr("<b>Hint: the radio reported no output power while transmitting.</b> At very low power settings "
-           "this can be normal. Otherwise the transmit audio may not be reaching the input the radio uses: "
-           "check that its <b>data mode</b> (Data 1/2/3 in wfview) takes the <b>DATA MOD input</b> wfview feeds, "
-           "LAN or USB (IC-7610 with DATA1 = USB and DATA2 = LAN: use Data 2 over LAN), the TX level, and that "
-           "the radio is in a data or SSB mode."));
-    text->setWordWrap(true);
-    text->setStyleSheet(QStringLiteral("color: #e8dcc0;"));
-    h->addWidget(text, 1);
-    auto *close = new QPushButton(QStringLiteral("\u2715"));
-    close->setFlat(true);
-    close->setToolTip(tr("Hide"));
-    close->setFixedWidth(close->sizeHint().height());
-    h->addWidget(close, 0, Qt::AlignTop);
-    auto *never = new QPushButton(tr("Don't show again"));
-    never->setFlat(true);
-    never->setToolTip(tr("Hide this hint until the program is restarted."));
-    h->addWidget(never, 0, Qt::AlignTop);
-    connect(close, &QPushButton::clicked, m_txHint, &QWidget::hide);
-    connect(never,
-            &QPushButton::clicked,
-            this,
-            [this]()
-            {
-                m_hintDismissed = true;
-                m_txHint->hide();
-            });
-    m_txHint->hide();
-    return m_txHint;
-}
 
 QWidget *MainWindow::buildConnectionBar()
 {
@@ -1078,6 +1032,7 @@ void MainWindow::buildMenus()
         tr("Logging and uploads (GridTracker, QRZ, LoTW)..."), this, [this]() { m_uploader->editSettings(this); });
     opts->addAction(tr("Callsign lookup (QRZ / HamQTH)..."), this, &MainWindow::editCallLookup);
     opts->addAction(tr("ALC warning..."), this, &MainWindow::editAlcLimit);
+    opts->addAction(tr("TX output alarm..."), this, &MainWindow::editPowerAlarm);
     opts->addAction(tr("Tune tone, CW ID and Auto TX level..."), this, [this]() { m_tools->editSettings(this); });
     opts->addAction(tr("PSK Reporter..."), this, &MainWindow::editPskReporter);
     opts->addSeparator();
@@ -1300,6 +1255,7 @@ void MainWindow::onStateChanged(TciClient::State state, const QString &message)
     switch (state)
     {
     case TciClient::State::Disconnected:
+        m_powerWatch->resetSensorsSeen(); // the next server may not send tx_sensors
         m_connect->setText(tr("Connect"));
         UiStyle::connectButton(m_connect, UiStyle::Link::Off);
         m_connState->setText(message.isEmpty() ? tr("Not connected") : message);
@@ -1375,6 +1331,167 @@ void MainWindow::editAlcLimit()
         v > 0.0 ? tr("ALC warning above %1%2").arg(v, 0, 'f', 1).arg(dev.isEmpty() ? QString() : tr(" for %1").arg(dev))
                 : tr("ALC warning off."),
         6000);
+}
+
+void MainWindow::loadPowerAlarm()
+{
+    m_powerWatch->setEnabled(m_settings->value(QStringLiteral("Tx/PowerAlarm"), true).toBool());
+    m_powerWatch->setThreshold(
+        m_settings->value(QStringLiteral("Tx/PowerAlarmWatts"), TxPowerWatch::kNoPower).toDouble());
+    m_powerAlarmStop = m_settings->value(QStringLiteral("Tx/PowerAlarmStop"), true).toBool();
+}
+
+void MainWindow::editPowerAlarm()
+{
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("TX output alarm"));
+    auto *v = new QVBoxLayout(&dlg);
+    auto *intro = new QLabel(
+        tr("If the radio keys up for this program but puts out (almost) no power, the transmit audio is "
+           "usually going to an input the radio is not using: its data mode (Data 1/2/3) takes another "
+           "DATA MOD input (LAN or USB) than the one wfview feeds. The check is made 2.5 s after the radio "
+           "keys, from the output power wfview reports."));
+    intro->setWordWrap(true);
+    v->addWidget(intro);
+    auto *enable = new QCheckBox(tr("Watch the transmit output"));
+    enable->setChecked(m_powerWatch->enabled());
+    v->addWidget(enable);
+    auto *box = new QWidget();
+    auto *f = new QFormLayout(box);
+    f->setContentsMargins(20, 0, 0, 0);
+    auto *watts = new QDoubleSpinBox();
+    watts->setRange(0.1, 2000.0);
+    watts->setDecimals(1);
+    watts->setSingleStep(0.5);
+    watts->setSuffix(tr(" W"));
+    watts->setValue(m_powerWatch->threshold());
+    watts->setToolTip(tr("Set it below the lowest power you transmit with (WSPR at 1 W: set 0.5 W)."));
+    f->addRow(tr("Alarm below"), watts);
+    auto *stop = new QRadioButton(tr("Stop transmitting, then tell me"));
+    auto *warn = new QRadioButton(tr("Keep transmitting and ask me whether to stop"));
+    (m_powerAlarmStop ? stop : warn)->setChecked(true);
+    f->addRow(tr("When it trips"), stop);
+    f->addRow(QString(), warn);
+    const double last = m_powerWatch->lastMaxPower();
+    auto *lastLbl = new QLabel(m_powerWatch->sensorsSeen()
+                                   ? tr("Highest output in your last transmission: %1 W").arg(last, 0, 'f', 1)
+                                   : tr("wfview has not reported any output power yet (it does while "
+                                        "transmitting). Without reports there is no alarm."));
+    lastLbl->setWordWrap(true);
+    f->addRow(QString(), lastLbl);
+    v->addWidget(box);
+    box->setEnabled(enable->isChecked());
+    connect(enable, &QCheckBox::toggled, box, &QWidget::setEnabled);
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    v->addWidget(bb);
+    dlg.resize(480, dlg.sizeHint().height());
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+    m_settings->setValue(QStringLiteral("Tx/PowerAlarm"), enable->isChecked());
+    m_settings->setValue(QStringLiteral("Tx/PowerAlarmWatts"), watts->value());
+    m_settings->setValue(QStringLiteral("Tx/PowerAlarmStop"), stop->isChecked());
+    loadPowerAlarm();
+    statusBar()->showMessage(
+        enable->isChecked()
+            ? tr("TX output alarm below %1 W: %2.")
+                  .arg(watts->value(), 0, 'f', 1)
+                  .arg(stop->isChecked() ? tr("stops transmitting") : tr("warns"))
+            : tr("TX output alarm off."),
+        6000);
+}
+
+void MainWindow::onNoPower(double maxW)
+{
+    if (m_tools->autoLeveling())
+    {
+        // Auto TX level may start very low on purpose; it reports its own problems.
+        log(tr("TX output %1 W during Auto TX level (no alarm).").arg(maxW, 0, 'f', 1));
+        return;
+    }
+    m_powerAlarmMaxW = maxW;
+    const bool stop = m_powerAlarmStop && anyTransmitting();
+    log(tr("TX output alarm: the radio put out %1 W (alarm below %2 W)%3. Check its data mode and DATA MOD "
+           "input (LAN/USB).")
+            .arg(maxW, 0, 'f', 1)
+            .arg(m_powerWatch->threshold(), 0, 'f', 1)
+            .arg(stop ? tr(", transmitting stopped") : QString()));
+    if (stop)
+        abortAllTx(tr("no output power"));
+    showPowerAlarm(stop || !anyTransmitting() ? (stop ? PowerAlarmState::Stopped : PowerAlarmState::Ended)
+                                              : PowerAlarmState::Running);
+}
+
+void MainWindow::showPowerAlarm(PowerAlarmState state)
+{
+    m_powerAlarmState = state;
+    if (!m_powerAlarmBox)
+    {
+        m_powerAlarmBox = new QMessageBox(this);
+        m_powerAlarmBox->setAttribute(Qt::WA_DeleteOnClose);
+        m_powerAlarmBox->setIcon(QMessageBox::Warning);
+        m_powerAlarmBox->setWindowTitle(tr("No transmit output"));
+        m_powerAlarmBox->setWindowModality(Qt::NonModal);
+    }
+    QMessageBox *mb = m_powerAlarmBox;
+    for (QAbstractButton *b : mb->buttons())
+    {
+        mb->removeButton(b);
+        b->deleteLater();
+    }
+    const QString what = tr("The radio keyed up but put out only <b>%1 W</b> (alarm below %2 W).")
+                             .arg(m_powerAlarmMaxW, 0, 'f', 1)
+                             .arg(m_powerWatch->threshold(), 0, 'f', 1);
+    QString now;
+    switch (state)
+    {
+    case PowerAlarmState::Stopped:
+        now = tr("Transmitting was stopped.");
+        break;
+    case PowerAlarmState::Running:
+        now = tr("<b>It is still transmitting.</b> Stop now?");
+        break;
+    case PowerAlarmState::Ended:
+        now = tr("The transmission has ended.");
+        break;
+    }
+    mb->setText(what + QStringLiteral("<br>") + now);
+    mb->setInformativeText(
+        tr("Check that the radio's <b>data mode</b> (Data 1/2/3 in wfview) takes the <b>DATA MOD input</b> "
+           "wfview feeds, LAN or USB (IC-7610 with DATA1 = USB and DATA2 = LAN: use Data 2 over LAN), "
+           "that the radio is in a data or SSB mode, and the TX level. If you really transmit with less "
+           "power than the alarm level, lower it in Options > TX output alarm."));
+    QPushButton *stopBtn = nullptr;
+    if (state == PowerAlarmState::Running)
+    {
+        stopBtn = mb->addButton(tr("Stop transmitting"), QMessageBox::AcceptRole);
+        mb->addButton(tr("Keep transmitting"), QMessageBox::RejectRole);
+        mb->setDefaultButton(stopBtn);
+    }
+    else
+    {
+        mb->setDefaultButton(mb->addButton(QMessageBox::Ok));
+    }
+    QPushButton *settingsBtn = mb->addButton(tr("Alarm settings..."), QMessageBox::ActionRole);
+    mb->disconnect(this);
+    connect(mb,
+            &QMessageBox::buttonClicked,
+            this,
+            [this, stopBtn, settingsBtn](QAbstractButton *b)
+            {
+                if (stopBtn && b == stopBtn && anyTransmitting())
+                {
+                    m_powerAlarmState = PowerAlarmState::Stopped; // the box is closing: don't rebuild it
+                    log(tr("TX output alarm: stopped by the user."));
+                    abortAllTx(tr("no output power"));
+                }
+                if (b == settingsBtn)
+                    QTimer::singleShot(0, this, &MainWindow::editPowerAlarm);
+            });
+    mb->show();
+    mb->raise();
+    mb->activateWindow();
 }
 
 void MainWindow::onRadioInfo()
@@ -1688,8 +1805,10 @@ void MainWindow::onTransmitRequested(QObject *who, bool on)
     }
     m_client->setTransmit(on);
     m_powerWatch->setOurTransmit(on);
-    if (on)
-        m_txHint->hide();
+    if (on && m_powerAlarmBox && m_powerAlarmState != PowerAlarmState::Running)
+        m_powerAlarmBox->close(); // an old alarm: this is a new transmission
+    else if (!on && m_powerAlarmBox && m_powerAlarmState == PowerAlarmState::Running)
+        showPowerAlarm(PowerAlarmState::Ended);
     log(on ? tr("TX requested (trx:0,true)") : tr("TX released (trx:0,false)"));
 }
 

@@ -515,8 +515,15 @@ type and press Enter; Esc cancels.
   ALC scales differ between radios, so the limit is kept per radio.
 - Watchdogs release PTT if the server never asks for TX audio, the radio does not go to
   transmit, or the radio drops out of transmit (e.g. wfview's PTT timeout).
-- If the radio keys up but reports no output power, a hint explains what to check (see
-  [Radio data mode](#radio-data-mode-and-modulation-input)).
+- **TX output alarm** (Options > *TX output alarm...*, on by default): 2.5 s after the
+  radio keys for this program, if the highest output wfview reports is below the alarm
+  level (default 1.0 W), the program either stops transmitting and tells you, or keeps
+  transmitting and asks whether to stop (your choice in the same dialog). The pop-up says
+  what to check, usually the radio's data mode and DATA MOD input (see
+  [Radio data mode](#radio-data-mode-and-modulation-input)). wfview only sends a reading
+  when it changes, so no readings at all during a transmission also counts as no output,
+  once wfview has sent readings before. Set the level below the lowest power you use
+  (WSPR at 1 W: 0.5 W), or turn the alarm off. Auto TX level runs are not checked.
 
 **Top bar**
 - *Connect*: red when disconnected, amber "Cancel" while trying, green "Disconnect" when
@@ -780,8 +787,8 @@ below the tone; on LPCM 1ch 16bit the same tone is a single clean line.
 Note: the radio's own scope draws its transmit signal worse than it is (a ragged skirt
 30-40 dB down that is not on the air). Check with a second receiver before chasing it.
 
-**The radio keys up but puts out no power.** The data mode's modulation input does not
-match how wfview connects; see
+**The radio keys up but puts out no power.** The TX output alarm catches this (see above).
+The data mode's modulation input does not match how wfview connects; see
 [Radio data mode and modulation input](#radio-data-mode-and-modulation-input). On the
 IC-7610 over LAN, wfview v3.0-beta3 also gave no RF with LPCM 16-bit; use beta4 or newer
 (and check the version line at the top of wfview's log, an older installed copy is easy
