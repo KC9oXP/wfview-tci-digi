@@ -37,6 +37,8 @@ jobs:
         run: |
           g++ -std=c++17 -O2 -Wall -Iengine tests/test_ftxqso.cpp -o test_ftxqso
           ./test_ftxqso
+          g++ -std=c++17 -O2 -Wall -Iengine tests/test_workedb4.cpp -o test_workedb4
+          ./test_workedb4
           g++ -std=c++17 -O2 -Wall -Isrc -Iengine tests/test_protocol.cpp src/tciprotocol.cpp engine/rttycore.cpp engine/rttytxsource.cpp -o test_protocol
           ./test_protocol
           g++ -std=c++17 -O2 -Isrc -Iengine -Iengine/ggmorse/include tests/test_cw.cpp src/tciprotocol.cpp engine/ggmorse/src/ggmorse.cpp engine/ggmorse/src/resampler.cpp -o test_cw

@@ -297,6 +297,29 @@ int main(int argc, char **argv)
     CHECK(sentSlots.size() >= 3 && sentSlots.value(1) - sentSlots.value(0) == 15000
           && sentSlots.value(2) - sentSlots.value(1) == 15000);
 
+    CHECK(e.txText(4) == QStringLiteral("W1AW KC9OXP RR73"));
+
+    // ---- 3. Auto answer: Enable Tx off, a station calls us -> we answer on our own
+    std::printf("Auto answer\n");
+    CHECK(!e.txEnabled());
+    e.setAutoAnswer(true);
+    {
+        const int before = sent.size();
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        const qint64 slot = ftx::slotStart(ftx::Mode::FT4, now) + 7500;
+        // A closing 73 to us must not start anything; a fresh call must.
+        air.sigs.push_back({slot + 300, makeWave(4, "KC9OXP W1AW 73", 2100.0, 0.15)});
+        air.sigs.push_back({slot + 300, makeWave(4, "KC9OXP K7XYZ DN31", 1800.0, 0.15)});
+        CHECK(waitFor([&] { return sent.size() > before && !e.transmitting(); }, 40000));
+        e.setTxEnabled(false);
+        e.setAutoAnswer(false);
+        std::printf("    sent: %s\n", qPrintable(sent.value(before)));
+        CHECK(sent.value(before).startsWith(QStringLiteral("K7XYZ KC9OXP ")));
+        CHECK(e.dxCall() == QStringLiteral("K7XYZ"));
+        CHECK(std::fabs(e.rxHz() - 1800.0) < 5.0);
+        air.sigs.clear();
+    }
+
     // ---- decode what we transmitted (engine idle first: the library is single-threaded)
     std::printf("Our transmissions decoded again\n");
     waitFor([] { return false; }, 1500); // the last transmission's slot fully captured
@@ -317,7 +340,6 @@ int main(int argc, char **argv)
             ++matched;
     }
     CHECK(matched == sent.size());
-    CHECK(e.txText(4) == QStringLiteral("W1AW KC9OXP RR73"));
 
     std::printf(g_fail ? "\n%d FAILED\n" : "\nALL PASSED\n", g_fail);
     return g_fail ? 1 : 0;

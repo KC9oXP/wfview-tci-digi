@@ -79,6 +79,10 @@ HEADERS += \
     ../src/FtxLibrary.h \
     ../src/FtEngine.h \
     ../src/FtPanel.h \
+    ../src/WsjtxFiles.h \
+    ../src/WsjtxColoursDialog.h \
+    ../engine/ctydat.h \
+    ../engine/workedb4.h \
     ../engine/ftxqso.h \
     ../engine/fttxsource.h \
     ../src/WsprEngine.h \
@@ -159,6 +163,8 @@ SOURCES += \
     ../src/FtxLibrary.cpp \
     ../src/FtEngine.cpp \
     ../src/FtPanel.cpp \
+    ../src/WsjtxFiles.cpp \
+    ../src/WsjtxColoursDialog.cpp \
     ../src/WsprEngine.cpp \
     ../src/WsprPanel.cpp \
     ../src/WsprNet.cpp \

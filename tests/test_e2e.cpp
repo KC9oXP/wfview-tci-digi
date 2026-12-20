@@ -38,6 +38,8 @@
 #include "TxPowerWatch.h"
 #include "FtEngine.h"
 #include "FtPanel.h"
+#include "WsjtxColoursDialog.h"
+#include "WsjtxFiles.h"
 #include "FtxLibrary.h"
 #include "WaterfallWidget.h"
 #include "TxTools.h"
@@ -88,6 +90,8 @@
 #include <QTimer>
 #include <QUdpSocket>
 #include <QUrlQuery>
+#include <QTimeZone>
+#include <QListWidget>
 #include <QWheelEvent>
 #include <cmath>
 #include <cstdio>
@@ -2846,6 +2850,143 @@ static void runFtPanel()
     }
 }
 
+static void runWsjtxFiles()
+{
+    std::printf("\n=== 0.9.25: WSJT-X files, worked before, colours, auto answer ===\n");
+    QTemporaryDir tmp;
+    const QString wdir = tmp.filePath(QStringLiteral("WSJT-X"));
+    QDir().mkpath(wdir);
+    {
+        QFile f(QDir(wdir).filePath(QStringLiteral("wsjtx_log.adi")));
+        f.open(QIODevice::WriteOnly);
+        f.write("ADIF Export\n<adif_ver:5>3.1.1\n<programid:6>WSJT-X\n<eoh>\n"
+                "<call:4>W1AW <gridsquare:4>FN31 <mode:3>FT8 <rst_sent:3>-10 <rst_rcvd:3>-12 <qso_date:8>20261201 "
+                "<time_on:6>120000 <band:3>20m <freq:9>14.075500 <station_callsign:6>KC9OXP <eor>\n");
+        QFile i(QDir(wdir).filePath(QStringLiteral("WSJT-X.ini")));
+        i.open(QIODevice::WriteOnly);
+        i.write(R"INI([Configuration]
+DecodeHighlighting=@Variant(\0\0\0\x7f\0\0\0\xfHighlightItems\0\0\0\0\x5\0\0\0\x3\x43Q\0\x1\0\x1\xff\xff\0\0\0\0\0\0\0\0\x1\x1\xff\xff\x66\x66\xff\xff\x66\x66\0\0\0\0\0\aMyCall\0\x1\0\x1\xff\xff\0\0\0\0\0\0\0\0\x1\x1\xff\xff\xff\xff\x66\x66\x66\x66\0\0\0\0\0\x3Tx\0\x1\0\x1\xff\xff\0\0\0\0\0\0\0\0\x1\x1\xff\xff\xff\xff\xff\xff\0\0\0\0\0\0\0\x5\x44XCC\0\0\x1\x1\xff\xff\x12\x12\x34\x34VV\0\0\x1\x1\xff\xff\xff\xff\0\0\xff\xff\0\0\0\0\0\x5LotW\0\0\x1\x1\xff\xff\x99\x99\0\0\0\0\0\0\0\x1\xff\xff\0\0\0\0\0\0\0\0)
+HighlightByMode=true
+MyCall=KC9OXP
+)INI");
+    }
+    QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("Station/MyCall"), QStringLiteral("KC9OXP"));
+    settings.setValue(QStringLiteral("WSJTX/Dir"), wdir);
+    WsjtxFiles files(&settings);
+    // First run: the colours come from WSJT-X.ini (there CQ is first, New DXCC off).
+    CHECK(!files.colours().empty() && files.colours()[0].type == wb::CQ);
+    CHECK(files.byMode());
+    files.setOptions(true, true, true, false, false, 365); // not by mode, not this app's own log
+    files.reload();
+    CHECK(waitFor([&] { return !files.loading() && files.status().contains(QStringLiteral("1 QSO")); }, 10000));
+    std::printf("  %s\n", qPrintable(files.status()));
+    CHECK(files.found());
+    CHECK(files.allTxtPath() == QDir(wdir).filePath(QStringLiteral("ALL.TXT")));
+    WsjtxFiles::Info w = files.classify(QStringLiteral("W1AW"), QStringLiteral("FN31"), true, false, 14074000,
+                                        QStringLiteral("FT8"));
+    CHECK(w.colours.top == wb::CQ && w.append == QStringLiteral("U.S.A."));
+    w = files.classify(QStringLiteral("VK3GG"), QStringLiteral("QF22"), true, false, 14074000, QStringLiteral("FT8"));
+    // That list puts CQ first, so it wins over New Continent: WSJT-X's priority order.
+    CHECK(w.colours.top == wb::CQ && w.append == QStringLiteral("Australia"));
+    CHECK(std::find(w.types.begin(), w.types.end(), wb::Continent) != w.types.end());
+    // Back to WSJT-X's defaults (New DXCC on) for the panel check.
+    files.setColours(wb::defaults());
+
+    // The tab colours its lines that way and puts the country after a CQ.
+    FtEngine ft;
+    ft.loadSettings(&settings);
+    ft.setRadio(14074000, QStringLiteral("USB"), false);
+    FtPanel panel(&ft, &settings);
+    panel.setWsjtx(&files);
+    auto *band = panel.findChild<QTableWidget *>(QStringLiteral("ftBandActivity"));
+    auto *colours = panel.findChild<QPushButton *>(QStringLiteral("ftColours"));
+    auto *autoAnswer = panel.findChild<QCheckBox *>(QStringLiteral("ftAutoAnswer"));
+    CHECK(band && colours && colours->isEnabled() && autoAnswer && !autoAnswer->isChecked());
+    if (!band || !autoAnswer)
+        return;
+    autoAnswer->setChecked(true);
+    CHECK(ft.autoAnswer() && settings.value(QStringLiteral("FT/AutoAnswer")).toBool());
+    autoAnswer->setChecked(false);
+    const qint64 slot = ftx::slotStart(ftx::Mode::FT8, QDateTime::currentMSecsSinceEpoch()) - 15000;
+    FtDecode a;
+    a.slotMs = slot;
+    a.snr = -5;
+    a.freq = 1000;
+    a.msg = QStringLiteral("CQ W1AW FN31");
+    FtDecode b = a;
+    b.freq = 1500;
+    b.msg = QStringLiteral("CQ VK3GG QF22");
+    FtDecode c = a;
+    c.freq = 1800;
+    c.msg = QStringLiteral("CQ JA1ABC PM95");
+    FtDecode me = a;
+    me.freq = 2000;
+    me.msg = QStringLiteral("KC9OXP K7XYZ DN31");
+    emit ft.decoded(slot, 0, QVector<FtDecode>{a, b, c, me});
+    QCoreApplication::processEvents();
+    CHECK(panel.bandActivityRows() == 5);
+    auto bgOf = [&](int row) { return band->item(row, 4) ? band->item(row, 4)->background().color().rgb() & 0xffffff : 0u; };
+    auto textOf = [&](int row) { return band->item(row, 4) ? band->item(row, 4)->text() : QString(); };
+    for (int r = 1; r <= 4; ++r)
+        std::printf("  #%06x %s\n", bgOf(r), qPrintable(textOf(r)));
+    CHECK(bgOf(1) == 0x66ff66u && textOf(1).endsWith(QStringLiteral("U.S.A."))); // worked: plain CQ
+    CHECK(bgOf(2) == 0xff0063u && textOf(2).endsWith(QStringLiteral(" OC"))); // new continent
+    CHECK(bgOf(3) == 0xff0063u && textOf(3).endsWith(QStringLiteral(" AS")));
+    CHECK(bgOf(4) == 0xff6666u); // my call
+    CHECK(band->item(1, 4)->foreground().color() == QColor(Qt::black)); // readable on WSJT-X's light green
+
+    // A logged FT8 QSO goes into WSJT-X's log as WSJT-X writes it, and counts at once.
+    Qso q;
+    q.call = QStringLiteral("VK3GG");
+    q.grid = QStringLiteral("QF22");
+    q.mode = QStringLiteral("FT8");
+    q.rstSent = QStringLiteral("-10");
+    q.rstRcvd = QStringLiteral("-15");
+    q.on = QDateTime(QDate(2026, 12, 20), QTime(15, 1, 0), QTimeZone::utc());
+    q.off = q.on.addSecs(90);
+    q.freqHz = 14074000 + 1500;
+    q.myCall = QStringLiteral("KC9OXP");
+    q.myGrid = QStringLiteral("EN71ar");
+    q.comment = QStringLiteral("FT8 Sent: -10 Rcvd: -15");
+    files.qsoLogged(q);
+    Qso q4 = q;
+    q4.call = QStringLiteral("JA1ABC");
+    q4.mode = QStringLiteral("MFSK");
+    q4.submode = QStringLiteral("FT4");
+    q4.freqHz = 14080000 + 1200;
+    files.qsoLogged(q4);
+    QFile adi(QDir(wdir).filePath(QStringLiteral("wsjtx_log.adi")));
+    adi.open(QIODevice::ReadOnly);
+    const QString text = QString::fromUtf8(adi.readAll());
+    std::printf("%s", qPrintable(text.section(QLatin1Char('\n'), 5)));
+    CHECK(text.contains(QStringLiteral(
+        "<call:5>VK3GG <gridsquare:4>QF22 <mode:3>FT8 <rst_sent:3>-10 <rst_rcvd:3>-15 <qso_date:8>20261220 "
+        "<time_on:6>150100 <qso_date_off:8>20261220 <time_off:6>150230 <band:3>20m <freq:9>14.075500 "
+        "<station_callsign:6>KC9OXP <my_gridsquare:6>EN71ar <comment:23>FT8 Sent: -10 Rcvd: -15 <eor>")));
+    CHECK(text.contains(QStringLiteral("<call:6>JA1ABC <gridsquare:4>QF22 <mode:4>MFSK <submode:3>FT4 ")));
+    QFile csv(QDir(wdir).filePath(QStringLiteral("wsjtx.log")));
+    csv.open(QIODevice::ReadOnly);
+    const QString lines = QString::fromUtf8(csv.readAll());
+    std::printf("%s", qPrintable(lines));
+    CHECK(lines.startsWith(QStringLiteral(
+        "2026-12-20,15:01:00,2026-12-20,15:02:30,VK3GG,QF22,14.075500,FT8,-10,-15,,FT8 Sent: -10 Rcvd: -15,,,,,\n")));
+    w = files.classify(QStringLiteral("VK3GG"), QStringLiteral("QF22"), true, false, 14074000, QStringLiteral("FT8"));
+    CHECK(w.colours.top == wb::CQ); // worked now
+    // Reading the file again (as when WSJT-X changes it) gives the same.
+    files.reload();
+    CHECK(waitFor([&] { return !files.loading() && files.status().contains(QStringLiteral("3 QSO")); }, 10000));
+
+    // The colours dialog shows WSJT-X's list.
+    {
+        WsjtxColoursDialog dlg(&files);
+        auto *list = dlg.findChild<QListWidget *>(QStringLiteral("wbColours"));
+        CHECK(list && list->count() == int(wb::Count));
+        CHECK(list && list->item(0)->text() == QStringLiteral("My Call in message")
+              && list->item(0)->checkState() == Qt::Checked);
+    }
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -2882,6 +3023,7 @@ int main(int argc, char *argv[])
     runSstvBoxes();
     runHellColours();
     runFtPanel();
+    runWsjtxFiles();
     runSstvRedecode();
     runWwv();
     runMemories();

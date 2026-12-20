@@ -143,6 +143,14 @@ public:
     {
         return m_carrierHz;
     }
+    qint64 dialHz() const
+    {
+        return m_dial;
+    }
+    bool autoAnswer() const
+    {
+        return m_autoAnswer;
+    }
     bool holdTxFreq() const
     {
         return m_holdTx;
@@ -255,6 +263,9 @@ public slots:
     void setRxHz(double hz);
     void setTxHz(double hz);
     void setHoldTxFreq(bool on);
+    void setAutoAnswer(bool on);
+    // Also append decodes and transmissions to this file (WSJT-X's ALL.TXT); empty = off.
+    void setWsjtxAllTxt(const QString &path);
     void setTxFirst(bool on);
     void setAutoSeq(bool on);
     void setDepth(int depth);
@@ -330,6 +341,8 @@ private:
     void swapIfStillStarting();
     void saveFreqs();
     void appendAllTxt(const QVector<FtDecode> &decodes);
+    void writeAllTxt(const QString &lines);
+    QString m_wsjtxAllTxt;
     void appendAllTxtTx(const QString &text);
 
     QThread *m_thread = nullptr;
@@ -341,6 +354,10 @@ private:
     ftx::Mode m_mode = ftx::Mode::FT8;
     double m_rxHz = 1500.0;
     bool m_holdTx = false;
+    bool m_autoAnswer = false;
+    QString m_lastWorked; // call of the last QSO logged, and when
+    qint64 m_lastWorkedMs = 0;
+    bool maybeAutoAnswer(const QVector<FtDecode> &fresh);
     bool m_txFirst = false;
     bool m_autoSeq = true;
     int m_depth = 3;

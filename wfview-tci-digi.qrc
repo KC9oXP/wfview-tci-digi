@@ -4,5 +4,6 @@
         <file>icons/wfview-tci-digi.svg</file>
         <file>resources/memories-builtin.csv</file>
         <file>resources/memories-builtin-old.csv</file>
+        <file alias="cty.dat">resources/cty.dat</file>
     </qresource>
 </RCC>

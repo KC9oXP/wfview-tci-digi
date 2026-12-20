@@ -402,16 +402,34 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   first seconds of a transmission (a late decode, Now) is swapped in. Messages can be typed
   (free text: up to 13 characters; *Generate Std Msgs* puts the standard ones back). Enable Tx is
   always off when the program starts.
+- **Auto answer** (next to *Hold Tx Freq*): when *Enable Tx* is off and a station calls you, it
+  is answered as if you had double-clicked its message, and Enable Tx goes on. A 73 or RRR, and
+  the station you just logged (for 5 minutes), do not start a QSO.
 - **Tx watchdog** (*Options*, 6 minutes by default): Enable Tx goes off when the same message has
   been sent that long.
 - **Logging:** when a QSO ends the program asks before logging it (*Options*: or logs it at once,
   or not at all; *Log QSO* logs by hand). It goes into the QSO log's ADIF file as FT8, or MFSK with
   SUBMODE FT4, with the reports, grid and start / end times, and from there to GridTracker, QRZ or
   LoTW as set in *Logging and uploads*. *Clear DX call and grid after logging* is in *Options*.
+  The frequency logged is the dial plus your Tx audio frequency, as WSJT-X logs it.
+- **WSJT-X's files** (*Colors...*): if WSJT-X is installed, its log folder is found
+  (`%LOCALAPPDATA%\WSJT-X`, `~/.local/share/WSJT-X`, `~/Library/Application Support/WSJT-X`,
+  or one you pick). Its `wsjtx_log.adi` (and this app's own log) is read for worked before, and
+  read again when WSJT-X adds to it; your FT8/FT4 QSOs are added to `wsjtx_log.adi` and
+  `wsjtx.log` exactly as WSJT-X writes them, and decodes / transmissions to its `ALL.TXT`, so
+  WSJT-X, JTAlert and the rest keep seeing everything. Each can be turned off.
+- **Decode colours as in WSJT-X:** CQ lines are marked New DXCC, New DXCC on Band, New Grid,
+  New Call, New Continent, New CQ / ITU Zone (overall and on the band), LoTW user, and lines with
+  your call and your own transmissions, with the country (or the continent / zone that is new)
+  after the message. *Colors...* has WSJT-X's list: tick what you want, change the order (the
+  top one that applies wins), the background and text colours. The first time, your colours,
+  *Highlight by mode* and LoTW days are taken from `WSJT-X.ini`; *Import from WSJT-X* and
+  *WSJT-X defaults* do it again. Countries come from AD1C's `cty.dat` (WSJT-X's updated copy when
+  it has one, else the one built in); LoTW users from WSJT-X's `lotw-user-activity.csv`.
 - **Spotting:** every decoded sender to PSK Reporter (when it is on), and every decode to
   GridTracker as WSJT-X's own decode message (when the link is on), so GridTracker shows FT8/FT4
   traffic exactly as it does from WSJT-X. Decodes and transmissions are also written to
-  `ft-all.txt` in the logs folder (like WSJT-X's ALL.TXT).
+  `ft-all.txt` in the logs folder (in WSJT-X's ALL.TXT layout).
 - Presets: the FT8 and FT4 dials for 160-6 m (USB; the radio must be in its USB data mode).
 - Not yet: Fox/Hound, the contest exchanges (ARRL Digi, Field Day, RTTY Roundup, EU VHF),
   FST4 / Q65 / MSK144, and calling a station from GridTracker.
@@ -929,6 +947,8 @@ g++ -std=c++17 -O2 -Iengine tests/test_ftxqso.cpp -o test_ftxqso
 # FT8/FT4 engine in real time with the library (~1.5 min): decodes WSJT-X-made signals, then a
 # whole FT4 QSO with Auto Seq, every transmission decoded again (copy ftx/ftx_tx next to it)
 qmake ../tests/test_ftengine.pro && make && ./test_ftengine
+# cty.dat countries, worked before from ADIF, WSJT-X's highlight list and WSJT-X.ini colours
+g++ -std=c++17 -O2 -Iengine tests/test_workedb4.cpp -o test_workedb4 && ./test_workedb4
 
 # End to end against a mock of wfview's TCI server (~3 min); --new runs only the
 # newer parts (WAV playback into the newer decoders, logs, Olivia / SSTV / AMTOR
@@ -1023,4 +1043,7 @@ moved into memory - see `engine/wsprd/README-WFVIEW.txt`. `engine/wsjtx` is WSJT
 decoder and encoder (Copyright (C) Joe Taylor K1JT, Steve Franke K9AN, Bill Somerville G4WJS and
 the WSJT Development Team, GPLv3), the Fortran files unchanged, with a C interface and a
 Boost-free CRC added - see `engine/wsjtx/README.md`. The FT8/FT4 QSO sequencing follows
-WSJT-X's `MainWindow::processMessage`.
+WSJT-X's `MainWindow::processMessage`; worked before and the decode highlighting follow WSJT-X's
+`WorkedBefore`, `AD1CCty`, `DecodeHighlightingModel` and `DisplayText`. `resources/cty.dat` is
+AD1C's country file (country-files.com, free to use and pass on; see
+`resources/cty.dat_copyright.txt`).

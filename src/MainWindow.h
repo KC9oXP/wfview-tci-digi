@@ -28,6 +28,7 @@ class SstvEngine;
 class SstvPanel;
 class FtEngine;
 class FtPanel;
+class WsjtxFiles;
 struct FtDecode;
 class WsprEngine;
 class WsprNet;
@@ -216,6 +217,7 @@ private:
     AmtorPanel *m_amtorPanel = nullptr;
     FtEngine *m_ft = nullptr; // FT8 / FT4 (WSJT-X's decoder)
     FtPanel *m_ftPanel = nullptr;
+    WsjtxFiles *m_wsjtx = nullptr;
     TxTools *m_tools = nullptr;
     UpdateCheck *m_update = nullptr;
     CallLookup *m_lookup = nullptr;

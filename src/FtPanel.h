@@ -24,6 +24,7 @@ class QTableWidget;
 class TxLevelSlider;
 class TxToolButtons;
 class WaterfallWidget;
+class WsjtxFiles;
 
 class FtPanel : public QWidget
 {
@@ -45,6 +46,8 @@ public slots:
     void addSpectrumLine(const QVector<float> &db, double hzPerBin);
     // The radio's receive filter (TCI rx_filter_band): the waterfall can follow its width.
     void setFilterHz(int lowHz, int highHz);
+    // Worked before, decode colours and WSJT-X's files (none: the tab's own colours).
+    void setWsjtx(WsjtxFiles *files);
 
 private slots:
     void syncSettings();
@@ -59,7 +62,8 @@ private:
     QWidget *buildTop();
     QWidget *buildBottom();
     // kind: what the row is, for the Band Activity filter (kCq, kToMe, kSeparator ...).
-    void addRow(QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, int kind);
+    void addRow(QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, int kind,
+                const QColor &fg = QColor());
     bool passesFilter(int row) const;
     void applyFilter();
     void addSeparator(QTableWidget *t, qint64 slotMs, int mode);
@@ -106,6 +110,9 @@ private:
     QPushButton *m_txFromRx = nullptr;
     QPushButton *m_rxFromTx = nullptr;
     QCheckBox *m_hold = nullptr;
+    QCheckBox *m_autoAnswer = nullptr;
+    WsjtxFiles *m_wsjtx = nullptr;
+    QPushButton *m_colours = nullptr;
     QCheckBox *m_txFirst = nullptr;
     QCheckBox *m_autoSeq = nullptr;
     QRadioButton *m_next[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};

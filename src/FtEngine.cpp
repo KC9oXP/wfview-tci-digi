@@ -324,6 +324,7 @@ void FtEngine::loadSettings(QSettings *s)
         m_rxHz = std::clamp(s->value(QStringLiteral("RxHz"), 1500.0).toDouble(), kFtMinHz, kFtMaxHz);
         m_carrierHz = std::clamp(s->value(QStringLiteral("TxHz"), 1500.0).toDouble(), kFtMinHz, kFtMaxHz);
         m_holdTx = s->value(QStringLiteral("HoldTxFreq"), true).toBool();
+        m_autoAnswer = s->value(QStringLiteral("AutoAnswer"), false).toBool();
         m_txFirst = s->value(QStringLiteral("TxFirst"), false).toBool();
         m_autoSeq = s->value(QStringLiteral("AutoSeq"), true).toBool();
         m_depth = std::clamp(s->value(QStringLiteral("Depth"), 3).toInt(), 1, 3);
@@ -397,6 +398,12 @@ void FtEngine::setHoldTxFreq(bool on)
     m_holdTx = on;
     save("HoldTxFreq", on);
     emit settingsChanged();
+}
+
+void FtEngine::setAutoAnswer(bool on)
+{
+    m_autoAnswer = on;
+    save("AutoAnswer", on);
 }
 
 void FtEngine::setTxFirst(bool on)
@@ -860,13 +867,51 @@ void FtEngine::logQsoNow()
 
 void FtEngine::qsoLogged(bool logged)
 {
-    Q_UNUSED(logged);
+    if (logged)
+    {
+        m_lastWorked = QString::fromStdString(m_qso.dxCall());
+        m_lastWorkedMs = QDateTime::currentMSecsSinceEpoch();
+    }
     if (m_clearDx)
         clearDx();
     m_qsoStart = QDateTime();
 }
 
 // ---- answering a decode -------------------------------------------------------
+
+bool FtEngine::maybeAutoAnswer(const QVector<FtDecode> &fresh)
+{
+    m_qso.setMyCall(myCall().toStdString());
+    if (m_qso.myCall().empty() || m_radioTx)
+        return false;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const FtDecode *best = nullptr;
+    for (const FtDecode &d : fresh)
+    {
+        const ftx::Message m = ftx::parse(d.msg.toStdString());
+        if (!m.standard || m.cq || m.from.empty() || !ftx::sameCall(m.to, m_qso.myCall())
+            || ftx::sameCall(m.from, m_qso.myCall()))
+            continue;
+        // A closing 73 starts nothing; and do not restart a QSO just logged (their 73 / repeats).
+        if (m.s73 || m.rrr)
+            continue;
+        if (!m_lastWorked.isEmpty() && ftx::sameCall(m.from, m_lastWorked.toStdString())
+            && now - m_lastWorkedMs < 5 * 60 * 1000)
+            continue;
+        if (!best || d.snr > best->snr)
+            best = &d;
+    }
+    if (!best)
+        return false;
+    const FtDecode d = *best;
+    const bool dclick = m_dclickTx;
+    m_dclickTx = true; // auto answer always turns Enable Tx on
+    const bool ok = answer(d, false);
+    m_dclickTx = dclick;
+    if (ok)
+        setStatus(tr("Auto answer: %1 called you.").arg(QString::fromStdString(ftx::parse(d.msg.toStdString()).from)));
+    return ok;
+}
 
 bool FtEngine::answer(const FtDecode &d, bool shift)
 {
@@ -1053,6 +1098,10 @@ void FtEngine::onPassDone(FtPass p)
         return;
     emit decoded(p.slotMs, p.mode, fresh);
 
+    // Auto answer: Enable Tx is off and someone calls us -> answer as a double-click would.
+    if (!m_txEnabled && m_autoAnswer && p.mode == (m_mode == ftx::Mode::FT4 ? 1 : 0) && maybeAutoAnswer(fresh))
+        return;
+
     // Auto-sequencing.
     if (!m_txEnabled || !m_autoSeq || p.mode != (m_mode == ftx::Mode::FT4 ? 1 : 0))
         return;
@@ -1114,37 +1163,50 @@ bool FtEngine::clockHint(double &medianDt, int &count) const
 
 // ---- ALL.TXT-style log --------------------------------------------------------------
 
+void FtEngine::writeAllTxt(const QString &lines)
+{
+    if (lines.isEmpty())
+        return;
+    QStringList paths{allTxtPath()};
+    if (!m_wsjtxAllTxt.isEmpty())
+        paths << m_wsjtxAllTxt;
+    for (const QString &path : paths)
+    {
+        QFile f(path);
+        if (f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text))
+            f.write(lines.toUtf8());
+    }
+}
+
+void FtEngine::setWsjtxAllTxt(const QString &path)
+{
+    m_wsjtxAllTxt = path;
+}
+
 void FtEngine::appendAllTxt(const QVector<FtDecode> &decodes)
 {
-    if (decodes.isEmpty())
-        return;
-    QFile f(allTxtPath());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text))
-        return;
-    QTextStream out(&f);
+    // The layout of WSJT-X's ALL.TXT.
+    QString lines;
     for (const FtDecode &d : decodes)
-        out << QDateTime::fromMSecsSinceEpoch(d.slotMs, QTimeZone::utc()).toString(QStringLiteral("yyMMdd_HHmmss"))
-            << QStringLiteral(" %1 Rx %2 %3 %4 %5 %6\n")
-                   .arg(double(m_dial) / 1e6, 10, 'f', 3)
-                   .arg(d.mode == 1 ? QStringLiteral("FT4") : QStringLiteral("FT8"))
-                   .arg(d.snr, 6)
-                   .arg(d.dt, 4, 'f', 1)
-                   .arg(qRound(d.freq), 4)
-                   .arg(d.msg);
+        lines += QDateTime::fromMSecsSinceEpoch(d.slotMs, QTimeZone::utc()).toString(QStringLiteral("yyMMdd_HHmmss"))
+            + QStringLiteral(" %1 Rx %2 %3 %4 %5 %6\n")
+                  .arg(double(m_dial) / 1e6, 10, 'f', 3)
+                  .arg(d.mode == 1 ? QStringLiteral("FT4   ") : QStringLiteral("FT8   "))
+                  .arg(d.snr, 6)
+                  .arg(d.dt, 4, 'f', 1)
+                  .arg(qRound(d.freq), 4)
+                  .arg(d.msg);
+    writeAllTxt(lines);
 }
 
 void FtEngine::appendAllTxtTx(const QString &text)
 {
-    QFile f(allTxtPath());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text))
-        return;
-    QTextStream out(&f);
-    out << QDateTime::fromMSecsSinceEpoch(m_slot, QTimeZone::utc()).toString(QStringLiteral("yyMMdd_HHmmss"))
-        << QStringLiteral(" %1 Tx %2 %3 %4 %5 %6\n")
-               .arg(double(m_dial) / 1e6, 10, 'f', 3)
-               .arg(QLatin1String(ftx::info(m_mode).name))
-               .arg(0, 6)
-               .arg(0.0, 4, 'f', 1)
-               .arg(qRound(m_carrierHz), 4)
-               .arg(text);
+    writeAllTxt(QDateTime::fromMSecsSinceEpoch(m_slot, QTimeZone::utc()).toString(QStringLiteral("yyMMdd_HHmmss"))
+                + QStringLiteral(" %1 Tx %2 %3 %4 %5 %6\n")
+                      .arg(double(m_dial) / 1e6, 10, 'f', 3)
+                      .arg(QString::fromLatin1(ftx::info(m_mode).name).leftJustified(6, QLatin1Char(' ')))
+                      .arg(0, 6)
+                      .arg(0.0, 4, 'f', 1)
+                      .arg(qRound(m_carrierHz), 4)
+                      .arg(text));
 }

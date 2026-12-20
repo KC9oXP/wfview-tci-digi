@@ -38,6 +38,7 @@
 #include "SstvPanel.h"
 #include "FtEngine.h"
 #include "FtPanel.h"
+#include "WsjtxFiles.h"
 #include "WsprEngine.h"
 #include "WsprNet.h"
 #include "WsprPanel.h"
@@ -384,6 +385,15 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     m_qso->setLookup(m_lookup);
     m_qso->setSignalNote([this]() { return signalNote(); });
     m_qso->setMeasuredReport([this]() { return measuredReport(); });
+    // WSJT-X's files: worked before, decode colours, and its log / ALL.TXT kept up to date.
+    m_wsjtx = new WsjtxFiles(m_settings, this);
+    m_wsjtx->setOwnLogPath(m_qso->logPath());
+    m_ftPanel->setWsjtx(m_wsjtx);
+    connect(m_wsjtx, &WsjtxFiles::logLine, this, [this](const QString &l) { log(l); });
+    connect(m_wsjtx, &WsjtxFiles::changed, this, [this]() { m_ft->setWsjtxAllTxt(m_wsjtx->allTxtPath()); });
+    connect(m_qso, &QsoLogDock::qsoLogged, m_wsjtx, &WsjtxFiles::qsoLogged);
+    m_ft->setWsjtxAllTxt(m_wsjtx->allTxtPath());
+    QTimer::singleShot(0, m_wsjtx, &WsjtxFiles::reload);
     // The S of an SSTV report is the signal when the picture ended.
     connect(m_sstv,
             &SstvEngine::reportReady,
@@ -3121,7 +3131,8 @@ void MainWindow::wirePskReporter()
                 }
                 else
                     q.mode = QStringLiteral("FT8");
-                q.freqHz = m_client->isReady() ? m_client->frequencyHz() : 0;
+                // As WSJT-X: the dial frequency plus the Tx audio frequency.
+                q.freqHz = m_client->isReady() ? m_client->frequencyHz() + qRound64(m_ft->txHz()) : 0;
                 // The comment WSJT-X writes, so QRZ / LoTW / other loggers show the same: "FT8 Sent: -15 Rcvd: -02".
                 q.comment = rcvd.isEmpty() ? QStringLiteral("%1 Sent: %2").arg(mode, sent)
                                            : QStringLiteral("%1 Sent: %2 Rcvd: %3").arg(mode, sent, rcvd);

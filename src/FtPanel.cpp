@@ -1,5 +1,8 @@
 #include "FtPanel.h"
 
+#include "WsjtxColoursDialog.h"
+#include "WsjtxFiles.h"
+
 #include "TxLevelSlider.h"
 #include "TxTools.h"
 #include "UiStyle.h"
@@ -320,6 +323,11 @@ QWidget *FtPanel::buildTop()
     h->addWidget(m_log);
     m_options = new QPushButton(tr("Options..."));
     h->addWidget(m_options);
+    m_colours = new QPushButton(tr("Colors..."));
+    m_colours->setObjectName(QStringLiteral("ftColours"));
+    m_colours->setToolTip(tr("Decode colours (new DXCC, grid, call, zone ..., as in WSJT-X) and WSJT-X's log files."));
+    m_colours->setEnabled(false);
+    h->addWidget(m_colours);
     h->addWidget(new QLabel(tr("Waterfall")));
     m_wfWidth = new QComboBox();
     m_wfWidth->setObjectName(QStringLiteral("ftWaterfallWidth"));
@@ -376,6 +384,16 @@ QWidget *FtPanel::buildTop()
     connect(m_halt, &QPushButton::clicked, m_e, &FtEngine::haltTx);
     connect(m_log, &QPushButton::clicked, m_e, &FtEngine::logQsoNow);
     connect(m_options, &QPushButton::clicked, this, &FtPanel::editOptions);
+    connect(m_colours,
+            &QPushButton::clicked,
+            this,
+            [this]()
+            {
+                if (!m_wsjtx)
+                    return;
+                WsjtxColoursDialog dlg(m_wsjtx, this);
+                dlg.exec();
+            });
     return w;
 }
 
@@ -446,6 +464,10 @@ QWidget *FtPanel::buildBottom()
     ++r;
     m_hold = new QCheckBox(tr("Hold Tx Freq"));
     m_hold->setToolTip(tr("Keep the Tx frequency when you double-click a station (call off its frequency)."));
+    m_autoAnswer = new QCheckBox(tr("Auto answer"));
+    m_autoAnswer->setObjectName(QStringLiteral("ftAutoAnswer"));
+    m_autoAnswer->setToolTip(tr("When Enable Tx is off and a station calls you, answer it on its own (as if you "
+                                "double-clicked its message) and turn Enable Tx on."));
     m_txFirst = new QCheckBox(tr("Tx even/1st"));
     m_txFirst->setObjectName(QStringLiteral("ftTxFirst"));
     m_txFirst->setToolTip(tr("Transmit in the first period of each pair (FT8 :00 and :30). Set for you when you "
@@ -454,6 +476,7 @@ QWidget *FtPanel::buildBottom()
     m_autoSeq->setToolTip(tr("Move through the exchange on its own as replies are decoded, as WSJT-X does."));
     auto *sw = new QHBoxLayout();
     sw->addWidget(m_hold);
+    sw->addWidget(m_autoAnswer);
     sw->addWidget(m_txFirst);
     sw->addWidget(m_autoSeq);
     left->addLayout(sw, r, 0, 1, 4);
@@ -554,6 +577,7 @@ QWidget *FtPanel::buildBottom()
     connect(m_txFromRx, &QPushButton::clicked, this, [this]() { m_e->setTxHz(m_e->rxHz()); });
     connect(m_rxFromTx, &QPushButton::clicked, this, [this]() { m_e->setRxHz(m_e->txHz()); });
     connect(m_hold, &QCheckBox::toggled, m_e, &FtEngine::setHoldTxFreq);
+    connect(m_autoAnswer, &QCheckBox::toggled, m_e, &FtEngine::setAutoAnswer);
     connect(m_txFirst, &QCheckBox::toggled, m_e, &FtEngine::setTxFirst);
     connect(m_autoSeq, &QCheckBox::toggled, m_e, &FtEngine::setAutoSeq);
     connect(m_level,
@@ -637,9 +661,15 @@ void FtPanel::syncRange()
     m_wf->setRange(0.0, double(std::min(top, 5000)));
 }
 
+void FtPanel::setWsjtx(WsjtxFiles *files)
+{
+    m_wsjtx = files;
+    m_colours->setEnabled(files != nullptr);
+}
+
 void FtPanel::syncSettings()
 {
-    const QSignalBlocker b1(m_mode), b2(m_monitor), b3(m_depth), b4(m_ap), b5(m_txHz), b6(m_rxHz), b7(m_hold),
+    const QSignalBlocker b1(m_mode), b2(m_monitor), b3(m_depth), b4(m_ap), b5(m_txHz), b6(m_rxHz), b7(m_hold), bAa(m_autoAnswer),
         b8(m_txFirst), b9(m_autoSeq), b10(m_myGrid);
     m_mode->setCurrentIndex(m_e->mode() == ftx::Mode::FT4 ? 1 : 0);
     m_monitor->setChecked(m_e->decoding());
@@ -648,6 +678,7 @@ void FtPanel::syncSettings()
     m_txHz->setValue(qRound(m_e->txHz()));
     m_rxHz->setValue(qRound(m_e->rxHz()));
     m_hold->setChecked(m_e->holdTxFreq());
+    m_autoAnswer->setChecked(m_e->autoAnswer());
     m_txFirst->setChecked(m_e->txFirst());
     m_autoSeq->setChecked(m_e->autoSeq());
     if (!m_myGrid->hasFocus())
@@ -746,7 +777,8 @@ void FtPanel::scrollIfAtEnd(QTableWidget *t, bool wasAtEnd)
         t->scrollToBottom();
 }
 
-void FtPanel::addRow(QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, int kind)
+void FtPanel::addRow(QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, int kind,
+                     const QColor &fg)
 {
     while (t->rowCount() >= kMaxRows)
         t->removeRow(0);
@@ -769,6 +801,8 @@ void FtPanel::addRow(QTableWidget *t, const QStringList &cells, const QColor &bg
                 it->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
             if (bg.isValid())
                 it->setBackground(bg);
+            if (fg.isValid())
+                it->setForeground(fg);
         }
         if (c == 0)
         {
@@ -856,8 +890,23 @@ void FtPanel::addDecodes(qint64 slotMs, int mode, const QVector<FtDecode> &decod
         const ftx::Message m = ftx::parse(d.msg.toStdString());
         const bool toMe = !me.empty() && ftx::sameCall(m.to, me);
         const bool fromDx = !dx.empty() && ftx::sameCall(m.from, dx);
-        QColor bg;
-        if (toMe)
+        QColor bg, fg;
+        QString append;
+        if (m_wsjtx)
+        {
+            // WSJT-X's highlighting: worked before for CQs, my call, in the order and colours set.
+            const WsjtxFiles::Info info
+                = m_wsjtx->classify(QString::fromStdString(m.from), QString::fromStdString(m.grid), m.cq, toMe,
+                                    m_e->dialHz(), mode == 1 ? QStringLiteral("FT4") : QStringLiteral("FT8"));
+            if (info.colours.bg != wb::kNone)
+                bg = QColor(QRgb(info.colours.bg));
+            else if (fromDx)
+                bg = kDx;
+            fg = info.colours.fg != wb::kNone ? QColor(QRgb(info.colours.fg))
+                                              : (bg.isValid() ? wbTextOn(bg, QColor()) : QColor());
+            append = info.append;
+        }
+        else if (toMe)
             bg = kToMeColour;
         else if (m.cq)
             bg = kCqColour;
@@ -869,18 +918,20 @@ void FtPanel::addDecodes(qint64 slotMs, int mode, const QVector<FtDecode> &decod
             text += QStringLiteral("   a%1").arg(d.ap);
         if (d.qual < 0.17)
             text += QStringLiteral(" ?");
+        if (!append.isEmpty())
+            text = text.leftJustified(24, QLatin1Char(' ')) + QLatin1Char(' ') + append; // WSJT-X: at a fixed column
         const QStringList cells = {hms(d.slotMs, mode == 1),
                                    QString::number(d.snr),
                                    QString::number(d.dt, 'f', 1),
                                    QString::number(qRound(d.freq)),
                                    QStringLiteral("~  ") + text};
         const QVariant data = QVariant::fromValue(d);
-        addRow(m_band, cells, bg, data, kind);
+        addRow(m_band, cells, bg, data, kind, fg);
         if (toMe || fromDx || std::fabs(d.freq - m_e->rxHz()) <= tol)
         {
             if (slotMs != m_lastRxSlot)
                 m_lastRxSlot = slotMs;
-            addRow(m_rx, cells, bg, data, kind);
+            addRow(m_rx, cells, bg, data, kind, fg);
         }
     }
     scrollIfAtEnd(m_band, bandEnd);
@@ -890,15 +941,23 @@ void FtPanel::addDecodes(qint64 slotMs, int mode, const QVector<FtDecode> &decod
 void FtPanel::addTx(qint64 slotMs, double hz, const QString &text)
 {
     const bool rxEnd = atEnd(m_rx);
+    QColor txBg = kTxColour, txFg;
+    if (m_wsjtx)
+    {
+        const wb::Colours c = m_wsjtx->txColours();
+        txBg = c.bg != wb::kNone ? QColor(QRgb(c.bg)) : QColor();
+        txFg = c.fg != wb::kNone ? QColor(QRgb(c.fg)) : wbTextOn(txBg, QColor());
+    }
     addRow(m_rx,
            {hms(slotMs, m_e->mode() == ftx::Mode::FT4),
             tr("Tx"),
             QString(),
             QString::number(qRound(hz)),
             QStringLiteral("~  ") + text},
-           kTxColour,
+           txBg,
            QVariant(),
-           kOurTx);
+           kOurTx,
+           txFg);
     scrollIfAtEnd(m_rx, rxEnd);
 }
 
