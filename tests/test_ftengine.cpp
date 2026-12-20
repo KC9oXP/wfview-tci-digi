@@ -149,6 +149,7 @@ int main(int argc, char **argv)
     settings.setValue(QStringLiteral("Station/MyGrid"), QStringLiteral("EN71ar"));
     FtEngine e;
     e.loadSettings(&settings);
+    CHECK(waitFor([&] { return e.libraryChecked(); }, 10000) && e.libraryReady());
     CHECK(e.txText(6) == QStringLiteral("CQ KC9OXP EN71"));
     CHECK(e.checkMessage(QStringLiteral("cq kc9oxp en71")) == QStringLiteral("CQ KC9OXP EN71"));
     CHECK(e.checkMessage(QStringLiteral("THIS IS FAR TOO LONG FOR FREE TEXT"))
@@ -195,7 +196,15 @@ int main(int argc, char **argv)
     txPull.start();
 
     QVector<FtDecode> got;
-    QObject::connect(&e, &FtEngine::decoded, [&got](qint64, int, const QVector<FtDecode> &d) { got += d; });
+    double firstAt = -1.0; // seconds into its period when the first decode of a period reached the tab
+    QObject::connect(&e,
+                     &FtEngine::decoded,
+                     [&got, &firstAt](qint64 slot, int, const QVector<FtDecode> &d)
+                     {
+                         if (got.isEmpty())
+                             firstAt = double(QDateTime::currentMSecsSinceEpoch() - slot) / 1000.0;
+                         got += d;
+                     });
 
     // ---- 1. FT8 receive
     std::printf("FT8 receive\n");
@@ -219,6 +228,9 @@ int main(int argc, char **argv)
         }
         CHECK(cq);
         CHECK(other);
+        // Shown as soon as the first (11.8 s) pass finds them, not after the whole period's passes.
+        std::printf("    first decode shown %.2f s into the period\n", firstAt);
+        CHECK(firstAt > 11.8 && firstAt < 14.0);
         air.sigs.clear();
     }
 

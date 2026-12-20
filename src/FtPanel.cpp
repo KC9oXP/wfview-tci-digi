@@ -85,13 +85,31 @@ FtPanel::FtPanel(FtEngine *engine, QSettings *settings, QWidget *parent)
     m_libBanner->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_libBanner->setStyleSheet(QStringLiteral("QLabel { background-color: #5a1e1e; color: #ffe0e0; padding: 6px; }"));
     v->addWidget(m_libBanner);
-    if (m_e->libraryReady())
-        m_libBanner->hide();
-    else
+    const auto showLibrary = [this]()
+    {
+        if (!m_e->libraryChecked())
+        {
+            m_libBanner->setText(tr("Loading the FT8/FT4 decoder..."));
+            m_libBanner->setStyleSheet(
+                QStringLiteral("QLabel { background-color: #3a3a20; color: #f0f0d0; padding: 6px; }"));
+            m_libBanner->show();
+            return;
+        }
+        if (m_e->libraryReady())
+        {
+            m_libBanner->hide();
+            return;
+        }
+        m_libBanner->setStyleSheet(
+            QStringLiteral("QLabel { background-color: #5a1e1e; color: #ffe0e0; padding: 6px; }"));
+        m_libBanner->show();
         m_libBanner->setText(
             tr("<b>FT8/FT4 cannot run: the decoder library is missing.</b><br>%1<br>"
                "It is built from engine/wsjtx with build-ftx.sh (see the README).")
                 .arg(m_e->libraryError().toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>"))));
+    };
+    showLibrary();
+    connect(m_e, &FtEngine::libraryStateChanged, this, showLibrary);
 
     v->addWidget(buildTop());
 

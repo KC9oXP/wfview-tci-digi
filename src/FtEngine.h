@@ -85,9 +85,13 @@ public slots:
     void pushAudio(QVector<float> mono, float sampleRate, double arrivalEpochMs);
     void decode(FtJob job);
     void reset();
+    // Loads the two library copies here, off the GUI thread (a virus scanner can take seconds
+    // over a new DLL), then says how it went.
+    void loadLibrary();
 
 signals:
     void passDone(FtPass p);
+    void libraryLoaded(bool ok, int ms);
 
 private:
     double newestMs() const; // UTC ms of the newest 12 kHz sample, 0 if none
@@ -115,8 +119,12 @@ public:
 
     void loadSettings(QSettings *settings) override;
 
-    // The decoder library: loaded at start-up; the tab shows why if it is missing.
+    // The decoder library: loaded in the background at start-up; the tab shows why if it is missing.
     bool libraryReady() const;
+    bool libraryChecked() const
+    {
+        return m_libChecked;
+    }
     QString libraryError() const;
 
     ftx::Mode mode() const
@@ -289,6 +297,7 @@ signals:
         QString call, QString grid, QString rstSent, QString rstRcvd, QDateTime start, QString mode, bool prompt);
     void logLine(QString text); // for the session log
     void halted(QString why); // TX stopped on its own (watchdog, QRM rule)
+    void libraryStateChanged(bool ok, int loadMs);
 
 protected:
     void applyConfig() override;
@@ -326,6 +335,8 @@ private:
     QThread *m_thread = nullptr;
     FtWorker *m_worker = nullptr;
     QTimer m_tick;
+    bool m_libChecked = false;
+    bool m_libOk = false;
 
     ftx::Mode m_mode = ftx::Mode::FT8;
     double m_rxHz = 1500.0;

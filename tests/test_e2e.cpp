@@ -2770,6 +2770,7 @@ static void runFtPanel()
     CHECK(mode && band && dx && tx1 && tx6 && first && rxHz);
     if (!mode || !band || !dx || !tx1 || !tx6 || !first || !rxHz)
         return;
+    waitFor([&] { return ft.libraryChecked(); }, 10000); // loaded in the background
     std::printf("  decoder library: %s\n",
                 ft.libraryReady() ? qPrintable(FtxLibrary::instance().path()) : qPrintable(ft.libraryError()));
     CHECK(mode->count() == 2 && mode->currentText() == QStringLiteral("FT8"));

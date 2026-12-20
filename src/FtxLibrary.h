@@ -12,6 +12,7 @@
 // transmit messages and audio in the GUI thread.
 
 #include <QString>
+#include <atomic>
 #include <cstdint>
 
 class FtxLibrary
@@ -80,7 +81,7 @@ private:
     bool loadFile(const QString &path);
     QString m_base;
     bool m_tried = false;
-    bool m_loaded = false;
+    std::atomic<bool> m_loaded {false};
     QString m_error;
     QString m_path;
 };

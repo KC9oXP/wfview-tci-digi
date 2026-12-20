@@ -65,6 +65,7 @@
 #include <QCoreApplication>
 #include <QComboBox>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QTimeZone>
 #include <QDesktopServices>
 #include <QDialog>
@@ -180,6 +181,8 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
 {
     AppPaths::init(m_settings);
     setWindowTitle(tr("wfview TCI Digi %1").arg(QStringLiteral(APP_VERSION)));
+    QElapsedTimer startClock; // how long the window takes to build (logged at the end)
+    startClock.start();
 
     m_client = new TciClient(this);
     m_cw = new CwDecoder(this);
@@ -717,6 +720,14 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
 
     updateRadioState();
     m_update->startAutomatic();
+    // Start-up time in the log (built, then on screen), to find what makes it slow.
+    const qint64 built = startClock.elapsed();
+    QTimer::singleShot(0,
+                       this,
+                       [this, built, startClock]()
+                       {
+                           log(tr("Window built in %1 ms, on screen after %2 ms").arg(built).arg(startClock.elapsed()));
+                       });
 }
 
 MainWindow::~MainWindow() = default;
@@ -3114,6 +3125,14 @@ void MainWindow::wirePskReporter()
                 // Asked while the transmission goes on (the dialog does not stop the slot clock).
                 const bool done = m_qso->logExternal(q, prompt, this);
                 m_ft->qsoLogged(done);
+            });
+    connect(m_ft,
+            &FtEngine::libraryStateChanged,
+            this,
+            [this](bool ok, int ms)
+            {
+                log(ok ? tr("FT8/FT4 decoder library loaded in %1 ms").arg(ms)
+                       : tr("FT8/FT4 decoder library not loaded (%1 ms): %2").arg(ms).arg(m_ft->libraryError()));
             });
     connect(m_ft,
             &FtEngine::halted,

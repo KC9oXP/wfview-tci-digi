@@ -14,6 +14,7 @@
 #include <QTimeZone>
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace
 {
@@ -45,6 +46,7 @@ struct Collect
     QVector<FtDecode> *out;
     qint64 slotMs;
     int mode;
+    std::function<void(const FtDecode &)> now; // each decode as soon as the decoder finds it
 };
 void collect(void *user, int snr, float dt, float freq, const char *msg, int nap, float qual)
 {
@@ -58,8 +60,11 @@ void collect(void *user, int snr, float dt, float freq, const char *msg, int nap
     d.msg = QString::fromLatin1(msg).trimmed();
     d.ap = nap;
     d.qual = qual;
-    if (!d.msg.isEmpty())
-        c->out->push_back(d);
+    if (d.msg.isEmpty())
+        return;
+    c->out->push_back(d);
+    if (c->now)
+        c->now(d);
 }
 } // namespace
 
@@ -110,6 +115,14 @@ double FtWorker::newestMs() const
     for (const auto &p : m_t0)
         t0 = std::min(t0, p.second);
     return t0 + double(m_count) * 1000.0 / kRate;
+}
+
+void FtWorker::loadLibrary()
+{
+    QElapsedTimer t;
+    t.start();
+    const bool ok = FtxLibrary::instance().load() && FtxLibrary::txInstance().load();
+    emit libraryLoaded(ok, int(t.elapsed()));
 }
 
 void FtWorker::decode(FtJob job)
@@ -178,7 +191,22 @@ void FtWorker::decode(FtJob job)
 
     QElapsedTimer timer;
     timer.start();
-    Collect c {&p.decodes, job.slotMs, job.mode};
+    // Each decode goes to the tab the moment the decoder finds it, as WSJT-X prints them, not
+    // when the whole pass is done (a Deep pass on a busy band takes seconds).
+    Collect c {&p.decodes,
+               job.slotMs,
+               job.mode,
+               [this, &job](const FtDecode &d)
+               {
+                   FtPass one;
+                   one.slotMs = job.slotMs;
+                   one.mode = job.mode;
+                   one.nzhsym = job.nzhsym;
+                   one.final = false;
+                   one.ok = true;
+                   one.decodes.push_back(d);
+                   emit passDone(one);
+               }};
     const QByteArray my = job.myCall.isEmpty() ? QByteArray() : job.myCall;
     if (ft4)
         lib.ft4Decode(iwave.data(),
@@ -229,8 +257,6 @@ FtEngine::FtEngine(QObject *parent)
     qRegisterMetaType<FtDecode>("FtDecode");
     qRegisterMetaType<QVector<FtDecode>>("QVector<FtDecode>");
     m_carrierHz = 1500.0;
-    FtxLibrary::instance().load();
-    FtxLibrary::txInstance().load();
 
     m_thread = new QThread(this);
     m_thread->setObjectName(QStringLiteral("ftDecoder"));
@@ -239,7 +265,20 @@ FtEngine::FtEngine(QObject *parent)
     connect(m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
     connect(m_worker, &FtWorker::passDone, this, &FtEngine::onPassDone);
     m_thread->setStackSize(16u * 1024u * 1024u); // WSJT-X's Fortran keeps large arrays on the stack
-    m_thread->start(QThread::LowPriority);
+    m_thread->start(QThread::NormalPriority); // as WSJT-X's jt9: decodes must not wait for other work
+    connect(m_worker,
+            &FtWorker::libraryLoaded,
+            this,
+            [this](bool ok, int ms)
+            {
+                m_libChecked = true;
+                m_libOk = ok;
+                if (!ok)
+                    m_slotState = libraryError().section(QLatin1Char('\n'), 0, 0);
+                emit libraryStateChanged(ok, ms);
+                emit slotChanged();
+            });
+    QMetaObject::invokeMethod(m_worker, "loadLibrary", Qt::QueuedConnection);
 
     connect(this, &ModemEngine::transmittingChanged, this, &FtEngine::onTransmitting);
     // My call is shared by all tabs: a new one here or elsewhere remakes the messages.
@@ -266,7 +305,7 @@ FtEngine::~FtEngine()
 
 bool FtEngine::libraryReady() const
 {
-    return FtxLibrary::instance().loaded() && FtxLibrary::txInstance().loaded();
+    return m_libOk;
 }
 
 QString FtEngine::libraryError() const
