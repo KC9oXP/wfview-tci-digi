@@ -3051,7 +3051,7 @@ MyCall=KC9OXP
     files.qsoLogged(q4);
     AsyncAppend::flush();
     QFile adi(QDir(wdir).filePath(QStringLiteral("wsjtx_log.adi")));
-    adi.open(QIODevice::ReadOnly);
+    adi.open(QIODevice::ReadOnly | QIODevice::Text);
     const QString text = QString::fromUtf8(adi.readAll());
     std::printf("%s", qPrintable(text.section(QLatin1Char('\n'), 5)));
     CHECK(text.contains(QStringLiteral(
@@ -3060,7 +3060,7 @@ MyCall=KC9OXP
         "<station_callsign:6>KC9OXP <my_gridsquare:6>EN71ar <comment:23>FT8 Sent: -10 Rcvd: -15 <eor>")));
     CHECK(text.contains(QStringLiteral("<call:6>JA1ABC <gridsquare:4>QF22 <mode:4>MFSK <submode:3>FT4 ")));
     QFile csv(QDir(wdir).filePath(QStringLiteral("wsjtx.log")));
-    csv.open(QIODevice::ReadOnly);
+    csv.open(QIODevice::ReadOnly | QIODevice::Text); // CRLF on Windows, as WSJT-X writes it
     const QString lines = QString::fromUtf8(csv.readAll());
     std::printf("%s", qPrintable(lines));
     CHECK(lines.startsWith(QStringLiteral(
