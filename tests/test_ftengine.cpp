@@ -263,6 +263,9 @@ int main(int argc, char **argv)
                          logMode = mode;
                      });
     got.clear();
+    // Start in the next period, not part-way through this one (a late start is cut off).
+    e.setTxFirst(
+        !ftx::isFirstSlot(ftx::Mode::FT4, ftx::slotStart(ftx::Mode::FT4, QDateTime::currentMSecsSinceEpoch())));
     e.callCq();
     e.setTxEnabled(true);
     CHECK(waitFor([&] { return !logCall.isEmpty() && !e.transmitting() && !e.txEnabled(); }, 75000));

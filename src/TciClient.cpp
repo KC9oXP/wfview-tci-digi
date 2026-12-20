@@ -189,6 +189,20 @@ void TciClient::handleCommand(const std::string &name, const std::vector<std::st
             }
         }
     }
+    else if (name == "rx_filter_band" && args.size() >= 3)
+    {
+        // TCI: receiver, low edge, high edge (Hz from the dial; negative on LSB).
+        if (arg(0) == "0")
+        {
+            const int lo = qarg(1).toInt(), hi = qarg(2).toInt();
+            if (lo != m_filterLo || hi != m_filterHi)
+            {
+                m_filterLo = lo;
+                m_filterHi = hi;
+                emit filterChanged(lo, hi);
+            }
+        }
+    }
     else if (name == "modulation" && args.size() >= 2)
     {
         if (arg(0) == "0")

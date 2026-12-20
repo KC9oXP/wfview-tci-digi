@@ -108,6 +108,9 @@ class FtEngine : public ModemEngine
 
 public:
     explicit FtEngine(QObject *parent = nullptr);
+    // FT8/FT4 audio range (WSJT-X allows up to 5000 Hz; past 3000 Hz needs a wide receive filter).
+    static constexpr double kFtMinHz = 200.0;
+    static constexpr double kFtMaxHz = 5000.0;
     ~FtEngine() override;
 
     void loadSettings(QSettings *settings) override;
@@ -317,7 +320,7 @@ private:
     void requestLog();
     void swapIfStillStarting();
     void saveFreqs();
-    void appendAllTxt(const FtDecode &d);
+    void appendAllTxt(const QVector<FtDecode> &decodes);
     void appendAllTxtTx(const QString &text);
 
     QThread *m_thread = nullptr;

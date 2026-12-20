@@ -40,13 +40,17 @@ struct ModeInfo
     double txDelaySec; // the signal starts this far into the slot (WSJT-X Modulator)
     double txSec; // length of the transmission
     double widthHz; // signal bandwidth
-    double lateStartSec; // a transmission may start this late (the start is cut off)
+    // A transmission may start this late into the slot (its start is cut off), as in WSJT-X:
+    // up to 75 % of the period, so Enable Tx / a double-click in your own period sends at once.
+    double lateStartSec;
+    // A message changed while transmitting (late decode, Now) is swapped in this long after the start.
+    double swapSec;
 };
 
 inline const ModeInfo &info(Mode m)
 {
-    static const ModeInfo ft8 {"FT8", 15.0, 180000, 0.5, 79 * 1920 / 12000.0, 50.0, 2.0};
-    static const ModeInfo ft4 {"FT4", 7.5, 72576, 0.3, 105 * 576 / 12000.0, 83.3, 1.0};
+    static const ModeInfo ft8 {"FT8", 15.0, 180000, 0.5, 79 * 1920 / 12000.0, 50.0, 0.75 * 15.0, 2.0};
+    static const ModeInfo ft4 {"FT4", 7.5, 72576, 0.3, 105 * 576 / 12000.0, 83.3, 0.75 * 7.5, 1.0};
     return m == Mode::FT4 ? ft4 : ft8;
 }
 

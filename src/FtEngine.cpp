@@ -183,7 +183,7 @@ void FtWorker::decode(FtJob job)
     if (ft4)
         lib.ft4Decode(iwave.data(),
                       200,
-                      4000,
+                      5000,
                       job.nfqso,
                       job.depth,
                       job.qsoProgress,
@@ -198,7 +198,7 @@ void FtWorker::decode(FtJob job)
                       ftx::hhmmss(job.slotMs),
                       job.nzhsym,
                       200,
-                      4000,
+                      5000,
                       job.nfqso,
                       job.nftx,
                       job.depth,
@@ -282,9 +282,9 @@ void FtEngine::loadSettings(QSettings *s)
         m_mode = s->value(QStringLiteral("Mode"), QStringLiteral("FT8")).toString() == QLatin1String("FT4")
             ? ftx::Mode::FT4
             : ftx::Mode::FT8;
-        m_rxHz = std::clamp(s->value(QStringLiteral("RxHz"), 1500.0).toDouble(), kMinHz, kMaxHz);
-        m_carrierHz = std::clamp(s->value(QStringLiteral("TxHz"), 1500.0).toDouble(), kMinHz, kMaxHz);
-        m_holdTx = s->value(QStringLiteral("HoldTxFreq"), false).toBool();
+        m_rxHz = std::clamp(s->value(QStringLiteral("RxHz"), 1500.0).toDouble(), kFtMinHz, kFtMaxHz);
+        m_carrierHz = std::clamp(s->value(QStringLiteral("TxHz"), 1500.0).toDouble(), kFtMinHz, kFtMaxHz);
+        m_holdTx = s->value(QStringLiteral("HoldTxFreq"), true).toBool();
         m_txFirst = s->value(QStringLiteral("TxFirst"), false).toBool();
         m_autoSeq = s->value(QStringLiteral("AutoSeq"), true).toBool();
         m_depth = std::clamp(s->value(QStringLiteral("Depth"), 3).toInt(), 1, 3);
@@ -335,7 +335,7 @@ void FtEngine::saveFreqs()
 
 void FtEngine::setRxHz(double hz)
 {
-    hz = std::clamp(std::round(hz), kMinHz, kMaxHz);
+    hz = std::clamp(std::round(hz), kFtMinHz, kFtMaxHz);
     if (std::fabs(hz - m_rxHz) < 0.5)
         return;
     m_rxHz = hz;
@@ -345,10 +345,10 @@ void FtEngine::setRxHz(double hz)
 
 void FtEngine::setTxHz(double hz)
 {
-    hz = std::clamp(std::round(hz), kMinHz, kMaxHz);
+    hz = std::clamp(std::round(hz), kFtMinHz, kFtMaxHz);
     if (std::fabs(hz - m_carrierHz) < 0.5)
         return;
-    setCarrierHz(hz);
+    m_carrierHz = hz; // not setCarrierHz(): that stops at 3000 Hz
     saveFreqs();
     emit settingsChanged();
 }
@@ -737,7 +737,7 @@ void FtEngine::swapIfStillStarting()
     if (!transmitting() || m_txSlot != m_slot)
         return;
     const double into = secondsIntoSlot() - ftx::info(m_mode).txDelaySec;
-    if (into > ftx::info(m_mode).lateStartSec)
+    if (into > ftx::info(m_mode).swapSec)
         return;
     const int n = m_qso.nextTx();
     const QString text = txText(n);
@@ -940,7 +940,7 @@ void FtEngine::tick()
     // Transmit in our slots while Enable Tx is on (also when turned on a little late).
     if (!m_txThisSlot && m_txEnabled && slotIsTx(m_slot) && !transmitting() && libraryReady())
     {
-        if (sec <= mi.txDelaySec + mi.lateStartSec)
+        if (sec < mi.lateStartSec)
             startSlotTx();
     }
 
@@ -1000,8 +1000,8 @@ void FtEngine::onPassDone(FtPass p)
             while (m_recentDt.size() > 30)
                 m_recentDt.pop_front();
         }
-        appendAllTxt(d);
     }
+    appendAllTxt(fresh); // one file write per pass (each open can be slow with a virus scanner)
     if (p.final)
     {
         m_lastPassInfo
@@ -1075,20 +1075,23 @@ bool FtEngine::clockHint(double &medianDt, int &count) const
 
 // ---- ALL.TXT-style log --------------------------------------------------------------
 
-void FtEngine::appendAllTxt(const FtDecode &d)
+void FtEngine::appendAllTxt(const QVector<FtDecode> &decodes)
 {
+    if (decodes.isEmpty())
+        return;
     QFile f(allTxtPath());
     if (!f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text))
         return;
     QTextStream out(&f);
-    out << QDateTime::fromMSecsSinceEpoch(d.slotMs, QTimeZone::utc()).toString(QStringLiteral("yyMMdd_HHmmss"))
-        << QStringLiteral(" %1 Rx %2 %3 %4 %5 %6\n")
-               .arg(double(m_dial) / 1e6, 10, 'f', 3)
-               .arg(d.mode == 1 ? QStringLiteral("FT4") : QStringLiteral("FT8"))
-               .arg(d.snr, 6)
-               .arg(d.dt, 4, 'f', 1)
-               .arg(qRound(d.freq), 4)
-               .arg(d.msg);
+    for (const FtDecode &d : decodes)
+        out << QDateTime::fromMSecsSinceEpoch(d.slotMs, QTimeZone::utc()).toString(QStringLiteral("yyMMdd_HHmmss"))
+            << QStringLiteral(" %1 Rx %2 %3 %4 %5 %6\n")
+                   .arg(double(m_dial) / 1e6, 10, 'f', 3)
+                   .arg(d.mode == 1 ? QStringLiteral("FT4") : QStringLiteral("FT8"))
+                   .arg(d.snr, 6)
+                   .arg(d.dt, 4, 'f', 1)
+                   .arg(qRound(d.freq), 4)
+                   .arg(d.msg);
 }
 
 void FtEngine::appendAllTxtTx(const QString &text)

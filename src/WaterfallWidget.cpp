@@ -130,8 +130,10 @@ void WaterfallWidget::addLine(const QVector<float> &db, double hzPerBin)
         resizeEvent(nullptr);
     const int w = m_img.width();
 
-    // Noise floor: the 20th percentile of this line, smoothed.
-    QVector<float> sorted = db;
+    // Noise floor: the 20th percentile of the shown part of this line, smoothed.
+    const int firstBin = std::clamp(int(m_minHz / hzPerBin), 0, int(db.size()) - 1);
+    const int lastBin = std::clamp(int(m_maxHz / hzPerBin), firstBin, int(db.size()) - 1);
+    QVector<float> sorted = db.mid(firstBin, lastBin - firstBin + 1);
     std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 5, sorted.end());
     const double p20 = sorted[sorted.size() / 5];
     if (!m_floorSet)
@@ -150,6 +152,11 @@ void WaterfallWidget::addLine(const QVector<float> &db, double hzPerBin)
     {
         const double f0 = xToHz(x), f1 = xToHz(x + 1);
         int b0 = int(f0 / hzPerBin), b1 = std::max(b0, int(f1 / hzPerBin));
+        if (b0 >= int(db.size()))
+        {
+            row[x] = qRgb(0, 0, 0); // past what the spectrum covers
+            continue;
+        }
         b0 = std::clamp(b0, 0, int(db.size()) - 1);
         b1 = std::clamp(b1, 0, int(db.size()) - 1);
         float v = db[b0];
@@ -180,8 +187,28 @@ void WaterfallWidget::setGuides(const QVector<double> &hz, const QStringList &la
     update();
 }
 
+void WaterfallWidget::setRange(double minHz, double maxHz)
+{
+    if (maxHz <= minHz || (std::fabs(minHz - m_minHz) < 0.5 && std::fabs(maxHz - m_maxHz) < 0.5))
+        return;
+    m_minHz = minHz;
+    m_maxHz = maxHz;
+    clearImage(); // the old lines were drawn for the old range
+}
+
+void WaterfallWidget::setTxMarker(double hz, double bandwidthHz)
+{
+    if (std::fabs(hz - m_txMarker) < 0.05 && std::fabs(bandwidthHz - m_txBw) < 0.05)
+        return;
+    m_txMarker = hz;
+    m_txBw = bandwidthHz;
+    update();
+}
+
 void WaterfallWidget::setTransmitting(bool on)
 {
+    if (on == m_tx)
+        return;
     m_tx = on;
     update();
 }
@@ -244,8 +271,25 @@ void WaterfallWidget::paintEvent(QPaintEvent *)
         }
     }
 
+    // transmit marker (FT8/FT4), red
+    if (m_txBw > 0.0)
+    {
+        const QColor tc(255, 60, 60);
+        const int xt = int(hzToX(m_txMarker));
+        const int th = std::max(2, int(hzToX(m_txMarker + m_txBw / 2.0)) - xt);
+        p.setPen(QPen(tc, 1));
+        p.drawLine(xt - th, sh, xt - th, height());
+        p.drawLine(xt + th, sh, xt + th, height());
+        p.setPen(QPen(tc, 2));
+        p.drawLine(xt - th, sh + 2, xt + th, sh + 2);
+        QPolygon ttri;
+        ttri << QPoint(xt - 5, 0) << QPoint(xt + 5, 0) << QPoint(xt, 6);
+        p.setBrush(tc);
+        p.drawPolygon(ttri);
+    }
+
     // carrier marker
-    const QColor mc = m_tx ? QColor(255, 60, 60) : QColor(255, 200, 0);
+    const QColor mc = m_tx && m_txBw <= 0.0 ? QColor(255, 60, 60) : QColor(255, 200, 0);
     const int xm = int(hzToX(m_marker));
     const int half = std::max(2, int(hzToX(m_marker + m_bw / 2.0)) - xm);
     p.setPen(QPen(mc, 1));
@@ -341,6 +385,11 @@ void WaterfallWidget::keyPressEvent(QKeyEvent *e)
 
 void WaterfallWidget::contextMenuEvent(QContextMenuEvent *e)
 {
+    if (m_rightTunes && !(e->modifiers() & Qt::ControlModifier))
+    {
+        emit rightClicked(std::round(xToHz(e->pos().x())));
+        return;
+    }
     QMenu menu(this);
     QAction *live = menu.addAction(tr("Live"), this, &WaterfallWidget::goLive);
     live->setEnabled(m_offset > 0);

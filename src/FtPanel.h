@@ -43,6 +43,8 @@ public:
 public slots:
     void setRadioState(bool ready, bool canTransmit, const QString &mode);
     void addSpectrumLine(const QVector<float> &db, double hzPerBin);
+    // The radio's receive filter (TCI rx_filter_band): the waterfall can follow its width.
+    void setFilterHz(int lowHz, int highHz);
 
 private slots:
     void syncSettings();
@@ -56,11 +58,17 @@ private slots:
 private:
     QWidget *buildTop();
     QWidget *buildBottom();
-    void addRow(QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, bool separator);
+    // kind: what the row is, for the Band Activity filter (kCq, kToMe, kSeparator ...).
+    void addRow(QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, int kind);
+    bool passesFilter(int row) const;
+    void applyFilter();
     void addSeparator(QTableWidget *t, qint64 slotMs, int mode);
     void scrollIfAtEnd(QTableWidget *t, bool wasAtEnd);
     static bool atEnd(QTableWidget *t);
     void syncMarkers();
+    void syncRange();
+    QComboBox *m_wfWidth = nullptr;
+    int m_filterHigh = 0;
 
     FtEngine *m_e;
     QSettings *m_settings;
@@ -79,6 +87,8 @@ private:
     QProgressBar *m_slotBar = nullptr;
 
     QTableWidget *m_band = nullptr;
+    QComboBox *m_filter = nullptr;
+    QLineEdit *m_find = nullptr;
     QTableWidget *m_rx = nullptr;
     WaterfallWidget *m_wf = nullptr;
 
@@ -106,6 +116,11 @@ private:
     QLabel *m_status = nullptr;
     QLabel *m_info = nullptr;
     QLabel *m_clockHint = nullptr;
+
+    // Last looks applied, so the 4-a-second clock does not restyle widgets that did not change.
+    int m_barState = -1;
+    bool m_wfTx = false;
+    QString m_txStyle[6];
 
     qint64 m_lastBandSlot = -1;
     qint64 m_lastRxSlot = -1;

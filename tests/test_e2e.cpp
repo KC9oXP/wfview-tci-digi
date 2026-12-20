@@ -39,6 +39,7 @@
 #include "FtEngine.h"
 #include "FtPanel.h"
 #include "FtxLibrary.h"
+#include "WaterfallWidget.h"
 #include "TxTools.h"
 #include "WefaxEngine.h"
 #include "WwvEngine.h"
@@ -59,6 +60,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDir>
@@ -2800,11 +2802,37 @@ static void runFtPanel()
     CHECK(dx->text() == QStringLiteral("W1AW"));
     CHECK(tx1->text() == QStringLiteral("W1AW KC9OXP EN71"));
     CHECK(ft.nextTx() == 1);
-    CHECK(rxHz->value() == 1234 && qRound(ft.txHz()) == 1234);
+    CHECK(rxHz->value() == 1234 && qRound(ft.txHz()) == 1500); // Hold Tx Freq is on by default
     CHECK(first->isChecked() == !ftx::isFirstSlot(ftx::Mode::FT8, slot));
     CHECK(ft.txEnabled()); // double-click turns Enable Tx on
     ft.haltTx();
     CHECK(!ft.txEnabled());
+    // Band Activity filter: CQ only hides the other QSO; Find keeps lines with the text.
+    auto *filter = panel.findChild<QComboBox *>(QStringLiteral("ftFilter"));
+    auto *find = panel.findChild<QLineEdit *>(QStringLiteral("ftFind"));
+    CHECK(filter && find);
+    if (filter && find)
+    {
+        filter->setCurrentIndex(filter->findText(QStringLiteral("CQ only")));
+        CHECK(!band->isRowHidden(1) && band->isRowHidden(2) && !band->isRowHidden(0));
+        filter->setCurrentIndex(0);
+        CHECK(!band->isRowHidden(2));
+        find->setText(QStringLiteral("n0xyz"));
+        CHECK(band->isRowHidden(1) && !band->isRowHidden(2));
+        find->clear();
+        CHECK(!band->isRowHidden(1));
+        CHECK(settings.value(QStringLiteral("FT/Filter")).toInt() == 0);
+    }
+    // Right-click on the waterfall sets the Tx frequency (Ctrl+right-click is the menu).
+    {
+        WaterfallWidget *wf = panel.waterfall();
+        wf->resize(1000, 200);
+        const double before = ft.txHz();
+        QContextMenuEvent ev(QContextMenuEvent::Mouse, QPoint(800, 100), wf->mapToGlobal(QPoint(800, 100)));
+        QCoreApplication::sendEvent(wf, &ev);
+        std::printf("  right-click: Tx %d -> %d Hz\n", qRound(before), qRound(ft.txHz()));
+        CHECK(std::fabs(ft.txHz() - before) > 100.0 );
+    }
     // FT4 and back; the mode is saved.
     mode->setCurrentIndex(1);
     CHECK(ft.mode() == ftx::Mode::FT4);

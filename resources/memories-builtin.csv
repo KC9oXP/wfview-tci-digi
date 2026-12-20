@@ -90,6 +90,27 @@ WSPR 12 m,WSPR,,24.9246,USB,12 m,"General, Advanced, Extra",WSPR; signals 24.926
 WSPR 10 m,WSPR,,28.1246,USB,10 m,"Novice, Technician, General, Advanced, Extra","WSPR; signals 28.1260-28.1262 MHz, in the 28.0-28.3 MHz data segment open to Novice/Technician"
 WSPR 6 m,WSPR,,50.293,USB,6 m,"Technician, General, Advanced, Extra",WSPR; signals 50.2944-50.2946 MHz
 WSPR 2 m,WSPR,,144.489,USB,2 m,"Technician, General, Advanced, Extra",WSPR; signals 144.4904-144.4906 MHz
+FT8 160 m,FT8/FT4,FT8,1.840,USB,160 m,"General, Advanced, Extra","FT8 (WSJT-X dial); signals 1.8402-1.8430 MHz"
+FT8 80 m,FT8/FT4,FT8,3.573,USB,80 m,"General, Advanced, Extra","FT8 (WSJT-X dial); signals 3.5732-3.5760 MHz"
+FT4 80 m,FT8/FT4,FT4,3.575,USB,80 m,"General, Advanced, Extra","FT4 (WSJT-X dial); signals 3.5752-3.5780 MHz"
+FT8 60 m,FT8/FT4,FT8,5.357,USB,60 m,"General, Advanced, Extra","FT8 (WSJT-X dial); signals 5.3572-5.3600 MHz, in the 5.3515-5.3665 MHz 60 m segment (US since 2026-02-13, General and up): 9.15 W ERP max"
+FT8 40 m,FT8/FT4,FT8,7.074,USB,40 m,"General, Advanced, Extra","FT8 (WSJT-X dial); signals 7.0742-7.0770 MHz"
+FT4 40 m,FT8/FT4,FT4,7.0475,USB,40 m,"General, Advanced, Extra","FT4 (WSJT-X dial); signals 7.0477-7.0505 MHz"
+FT8 30 m,FT8/FT4,FT8,10.136,USB,30 m,"General, Advanced, Extra","FT8 (WSJT-X dial); signals 10.1362-10.1390 MHz; 30 m: 200 W PEP max (US)"
+FT4 30 m,FT8/FT4,FT4,10.140,USB,30 m,"General, Advanced, Extra","FT4 (WSJT-X dial); signals 10.1402-10.1430 MHz; 30 m: 200 W PEP max (US)"
+FT8 20 m,FT8/FT4,FT8,14.074,USB,20 m,"General, Advanced, Extra","FT8 (WSJT-X dial); signals 14.0742-14.0770 MHz"
+FT4 20 m,FT8/FT4,FT4,14.080,USB,20 m,"General, Advanced, Extra","FT4 (WSJT-X dial); signals 14.0802-14.0830 MHz"
+FT8 17 m,FT8/FT4,FT8,18.100,USB,17 m,"General, Advanced, Extra","FT8 (WSJT-X dial); signals 18.1002-18.1030 MHz"
+FT4 17 m,FT8/FT4,FT4,18.104,USB,17 m,"General, Advanced, Extra","FT4 (WSJT-X dial); signals 18.1042-18.1070 MHz"
+FT8 15 m,FT8/FT4,FT8,21.074,USB,15 m,"General, Advanced, Extra","FT8 (WSJT-X dial); signals 21.0742-21.0770 MHz"
+FT4 15 m,FT8/FT4,FT4,21.140,USB,15 m,"General, Advanced, Extra","FT4 (WSJT-X dial); signals 21.1402-21.1430 MHz"
+FT8 12 m,FT8/FT4,FT8,24.915,USB,12 m,"General, Advanced, Extra","FT8 (WSJT-X dial); signals 24.9152-24.9180 MHz"
+FT4 12 m,FT8/FT4,FT4,24.919,USB,12 m,"General, Advanced, Extra","FT4 (WSJT-X dial); signals 24.9192-24.9220 MHz"
+FT8 10 m,FT8/FT4,FT8,28.074,USB,10 m,"Novice, Technician, General, Advanced, Extra","FT8 (WSJT-X dial); signals 28.0742-28.0770 MHz"
+FT4 10 m,FT8/FT4,FT4,28.180,USB,10 m,"Novice, Technician, General, Advanced, Extra","FT4 (WSJT-X dial); signals 28.1802-28.1830 MHz"
+FT8 6 m,FT8/FT4,FT8,50.313,USB,6 m,"Technician, General, Advanced, Extra","FT8 (WSJT-X dial); signals 50.3132-50.3160 MHz"
+FT4 6 m,FT8/FT4,FT4,50.318,USB,6 m,"Technician, General, Advanced, Extra","FT4 (WSJT-X dial); signals 50.3182-50.3210 MHz"
+FT8 2 m,FT8/FT4,FT8,144.174,USB,2 m,"Technician, General, Advanced, Extra","FT8 (WSJT-X dial); signals 144.1742-144.1770 MHz"
 NAVTEX 518 kHz,NAVTEX,,0.517,USB,,Receive only,Receive only. 518 kHz NAVTEX (dial 517.0 for a 1 kHz tone)
 NAVTEX 490 kHz,NAVTEX,,0.489,USB,,Receive only,Receive only. 490 kHz NAVTEX (dial 489.0)
 NAVTEX 4209.5 kHz,NAVTEX,,4.2085,USB,,Receive only,Receive only. 4209.5 kHz NAVTEX (dial 4208.5)

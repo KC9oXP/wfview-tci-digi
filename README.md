@@ -395,8 +395,9 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   or RR73 you send logs the QSO and turns *Enable Tx* off (that transmission still goes out); 73
   received after your RR73 does the same. While you call a station (Tx1), if it starts working
   someone else near your Tx frequency, Tx is halted so as not to QRM them.
-- *Enable Tx* transmits the next message in your periods; turned on a little late (up to 2 s for
-  FT8, 1 s for FT4) it still sends, as WSJT-X does (the start is cut off). *Halt Tx* stops at once.
+- *Enable Tx* transmits the next message in your periods. Turned on (or a station double-clicked)
+  during your own period, it starts at once, as WSJT-X does, up to 3/4 of the way through the
+  period (the start of the message is cut off, so the sooner the better). *Halt Tx* stops at once.
   *Now* next to a message sends it from this period if still possible. A message changed in the
   first seconds of a transmission (a late decode, Now) is swapped in. Messages can be typed
   (free text: up to 13 characters; *Generate Std Msgs* puts the standard ones back). Enable Tx is
@@ -652,10 +653,10 @@ station hears to [pskreporter.info](https://pskreporter.info), where they show o
   only being thanked). A call sent twice in a row also counts (`VVV TEST TEST N9KRK N9KRK`),
   unless DE follows it (`N9KRK N9KRK DE W9ABC` is W9ABC calling N9KRK). Text you send is never
   read.
-- As the PSK Reporter developer page asks: at most one report every 5 minutes (timed from when
-  you turn it on, not the clock), each call at most once per 5 minutes and otherwise once an
-  hour unless it moves band; mode names are ADIF (CW, RTTY, PSK31, OLIVIA, CONTESTI,
-  AMTORFEC). A *test server* option sends to PSK Reporter's packet checker instead of the map.
+- Reports go out a few seconds after something is heard, but no more often than every 2 minutes
+  (as WSJT-X 3.0 does; the PSK Reporter developer page asks for 5), never in step with the clock;
+  each call at most once per 5 minutes and otherwise once an hour unless it moves band; mode names
+  are ADIF (CW, RTTY, PSK31, OLIVIA, CONTESTI, AMTORFEC, FT8, FT4). A *test server* option sends to PSK Reporter's packet checker instead of the map.
 
 #### GridTracker (live frequency and heard calls)
 

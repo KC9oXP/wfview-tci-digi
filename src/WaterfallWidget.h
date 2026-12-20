@@ -39,6 +39,15 @@ public slots:
     // Thin labelled lines at these frequencies (e.g. SSTV 1200/1500/1900/2300 Hz).
     void setGuides(const QVector<double> &hz, const QStringList &labels = QStringList());
     void setTransmitting(bool on);
+    // Frequency range shown (default 0..3000 Hz).
+    void setRange(double minHz, double maxHz);
+    // A second marker in red: the transmit frequency and width (FT8/FT4); width 0 = none.
+    void setTxMarker(double hz, double bandwidthHz);
+    // Right-click emits rightClicked (the FT tab: Tx frequency); Ctrl+right-click then opens the menu.
+    void setRightClickTunes(bool on)
+    {
+        m_rightTunes = on;
+    }
     void clearImage();
     void goLive();
 
@@ -51,6 +60,7 @@ public:
 
 signals:
     void clicked(double hz);
+    void rightClicked(double hz); // only with setRightClickTunes(true)
     void nudged(double hz);
     void saveRequested(); // context menu: save a picture
 
@@ -84,6 +94,9 @@ private:
     QVector<double> m_guides;
     QStringList m_guideLabels;
     bool m_tx = false;
+    bool m_rightTunes = false;
+    double m_txMarker = 0.0;
+    double m_txBw = 0.0;
     double m_floor = -100.0; // slowly tracked noise floor, dB
     bool m_floorSet = false;
     int m_hoverX = -1;

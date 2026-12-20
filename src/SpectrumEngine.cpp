@@ -2,13 +2,15 @@
 
 #include <QMetaType>
 #include <QThread>
+#include <algorithm>
 
 void SpectrumWorker::pushAudio(QVector<float> mono, float sampleRate)
 {
     if (mono.isEmpty() || sampleRate <= 0.0f)
         return;
+    // Up to 6 kHz (the FT8/FT4 waterfall can show past 3 kHz); each waterfall draws its own range.
     if (m_an.sampleRate() != double(sampleRate))
-        m_an.setSampleRate(sampleRate);
+        m_an.setSampleRate(sampleRate, std::min(6000.0, double(sampleRate) / 2.0));
     m_lines.clear();
     m_an.push(mono.constData(), size_t(mono.size()), m_lines);
     for (const std::vector<float> &l : m_lines)

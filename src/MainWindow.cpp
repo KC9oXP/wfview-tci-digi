@@ -451,6 +451,7 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     connect(m_spectrum, &SpectrumEngine::line, m_mt63Panel, &ModemPanel::addSpectrumLine);
     connect(m_spectrum, &SpectrumEngine::line, m_amtorPanel, &ModemPanel::addSpectrumLine);
     connect(m_spectrum, &SpectrumEngine::line, m_ftPanel, &FtPanel::addSpectrumLine);
+    connect(m_client, &TciClient::filterChanged, m_ftPanel, &FtPanel::setFilterHz);
     connect(m_spectrum, &SpectrumEngine::line, m_navtexPanel, &NavtexPanel::addSpectrumLine);
     connect(m_spectrum, &SpectrumEngine::line, m_sstvPanel, &SstvPanel::addSpectrumLine);
     connect(m_spectrum, &SpectrumEngine::line, m_wefaxPanel, &WefaxPanel::addSpectrumLine);
@@ -2738,6 +2739,8 @@ memories::Memory MainWindow::currentMemory() const
         m.subMode = m_mt63->modeName().toStdString();
     else if (w == m_rttyPanel)
         m.subMode = QStringLiteral("%1/%2").arg(m_rtty->baud(), 0, 'g', 4).arg(m_rtty->shift()).toStdString();
+    else if (w == m_ftPanel)
+        m.subMode = m_ft->modeInfo().name;
     return m;
 }
 
@@ -2773,6 +2776,14 @@ QString MainWindow::applySubMode(const QString &tab, const QString &subIn)
                 m_olivia->setMode(p.contestia, p.tones, p.bandwidth);
                 return QString();
             }
+        }
+    }
+    else if (tab.compare(QLatin1String("FT8/FT4"), Qt::CaseInsensitive) == 0)
+    {
+        if (norm == QLatin1String("FT8") || norm == QLatin1String("FT4"))
+        {
+            m_ft->setMode(norm == QLatin1String("FT4") ? ftx::Mode::FT4 : ftx::Mode::FT8);
+            return QString();
         }
     }
     else if (tab.compare(QLatin1String("MT63"), Qt::CaseInsensitive) == 0)

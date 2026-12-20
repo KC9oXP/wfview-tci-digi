@@ -319,6 +319,32 @@ void MemoriesDialog::load()
                       .arg(names.join(QStringLiteral(", ")));
         }
     }
+    // 0.9.25: the FT8 / FT4 rows go into an existing list once (it was made before they existed).
+    if (m_settings && !m_settings->value(QStringLiteral("Memories/FtRowsAdded")).toBool())
+    {
+        int added = 0;
+        for (const memories::Memory &b : builtIn())
+        {
+            if (b.tab != "FT8/FT4")
+                continue;
+            bool have = false;
+            for (const memories::Memory &m : m_list)
+                if (m.tab == b.tab && m.dialHz == b.dialHz)
+                    have = true;
+            if (!have)
+            {
+                m_list.push_back(b);
+                ++added;
+            }
+        }
+        if (added == 0 || save())
+        {
+            m_settings->setValue(QStringLiteral("Memories/FtRowsAdded"), true);
+            if (added > 0)
+                note = (note.isEmpty() ? QString() : note + QLatin1Char(' '))
+                    + tr("Added the %n built-in FT8/FT4 memories.", nullptr, added);
+        }
+    }
     m_status->setText(note);
     watch();
 }

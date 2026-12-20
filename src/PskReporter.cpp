@@ -1,5 +1,7 @@
 #include "PskReporter.h"
 
+#include <algorithm>
+
 #include "memories.h"
 
 #include <QHostInfo>
@@ -14,7 +16,7 @@
 
 namespace
 {
-constexpr qint64 kIntervalMs = qint64(pskreporter::kSendIntervalSec) * 1000;
+constexpr qint64 kIntervalMs = qint64(pskreporter::kMinSendIntervalSec) * 1000;
 constexpr qint64 kTemplatesEveryMs = 3600 * 1000;
 constexpr qint64 kResolveEveryMs = 3600 * 1000;
 } // namespace
@@ -97,7 +99,7 @@ void PskReporter::setEnabled(bool on)
     if (on)
     {
         m_error.clear();
-        schedule();
+        m_nextSendMs = 0;
         emit message(
             tr("PSK Reporter on (%1, %2%3)").arg(m_myCall, m_myGrid, m_auto ? tr(", auto-detect") : QString()));
     }
@@ -185,17 +187,22 @@ void PskReporter::addSpot(const QString &call, qint64 rfHz, const QString &mode)
     if (m_queue.add(sp, now, band))
     {
         emit message(tr("PSK Reporter: %1 %2 %3 kHz queued").arg(c, mode).arg(rfHz / 1000.0, 0, 'f', 1));
+        schedule();
         emit statusChanged();
     }
 }
 
 void PskReporter::schedule()
 {
-    // Every 5 minutes from when reporting was turned on, plus a few random seconds, so
-    // stations do not all send on the clock.
-    const qint64 jitter = QRandomGenerator::global()->bounded(20000);
-    m_nextSendMs = QDateTime::currentMSecsSinceEpoch() + kIntervalMs + jitter;
-    m_timer.start(int(kIntervalMs + jitter));
+    // Something waits to be sent: send it a few seconds from now, or kMinSendIntervalSec after the
+    // last datagram if that is later; a few random seconds so stations do not all send on the clock.
+    if (m_timer.isActive())
+        return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 wait = std::max<qint64>(0, m_lastSendMs + kIntervalMs - now)
+                        + 1000 + QRandomGenerator::global()->bounded(4000);
+    m_nextSendMs = now + wait;
+    m_timer.start(int(wait));
 }
 
 QDateTime PskReporter::nextSend() const
@@ -207,7 +214,8 @@ void PskReporter::sendNow()
 {
     if (!m_enabled)
         return;
-    schedule();
+    m_timer.stop();
+    m_nextSendMs = 0;
     if (m_queue.waiting() == 0)
         return; // nothing heard: nothing to send
     if (!configured())
@@ -216,6 +224,7 @@ void PskReporter::sendNow()
         emit statusChanged();
         return;
     }
+    m_lastSendMs = QDateTime::currentMSecsSinceEpoch();
     QString host = QString::fromLatin1(m_test ? pskreporter::kTestHost : pskreporter::kHost);
     quint16 port = m_test ? pskreporter::kTestPort : pskreporter::kPort;
     // For the end-to-end test only (not in any dialog): send to a local port instead.

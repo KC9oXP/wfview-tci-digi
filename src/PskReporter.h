@@ -109,6 +109,7 @@ private:
     QUdpSocket m_socket; // one source port for every datagram
     QTimer m_timer;
     qint64 m_nextSendMs = 0;
+    qint64 m_lastSendMs = 0; // last datagram (kMinSendIntervalSec apart)
     quint32 m_randomId = 0;
     quint32 m_sequence = 0;
     int m_datagrams = 0; // since start: templates go in the first three ...

@@ -40,12 +40,27 @@ namespace
 {
 constexpr int kMaxRows = 3000;
 constexpr int kRoleDecode = Qt::UserRole + 1;
+constexpr int kRoleKind = Qt::UserRole + 2;
+// Row kinds (bits) for the Band Activity filter.
+constexpr int kOther = 0;
+constexpr int kCq = 1;
+constexpr int kToMe = 2;
+constexpr int kSeparator = 4;
+constexpr int kOurTx = 8;
+// Filter choices.
+enum Filter
+{
+    ShowAll = 0,
+    ShowCq = 1,
+    ShowCqAndMe = 2,
+    ShowMe = 3
+};
 
 // Row colours on the dark theme, after WSJT-X's: CQ green, calling us red, our transmissions
 // yellow, the station we work blue.
-const QColor kCq(0x1f, 0x4d, 0x2a);
-const QColor kToMe(0x6b, 0x22, 0x22);
-const QColor kTx(0x5a, 0x50, 0x14);
+const QColor kCqColour(0x1f, 0x4d, 0x2a);
+const QColor kToMeColour(0x6b, 0x22, 0x22);
+const QColor kTxColour(0x5a, 0x50, 0x14);
 const QColor kDx(0x1f, 0x35, 0x5c);
 const QColor kSep(0x2a, 0x2e, 0x34);
 
@@ -120,13 +135,69 @@ FtPanel::FtPanel(FtEngine *engine, QSettings *settings, QWidget *parent)
         l->addWidget(w, 1);
         return box;
     };
-    panes->addWidget(wrap(tr("Band Activity"), m_band));
+    {
+        // Band Activity with its filter: what to show, and a text to find (call, prefix, grid ...).
+        auto *box = new QWidget();
+        auto *l = new QVBoxLayout(box);
+        l->setContentsMargins(0, 0, 0, 0);
+        auto *head = new QHBoxLayout();
+        head->addWidget(new QLabel(QStringLiteral("<b>%1</b>").arg(tr("Band Activity"))));
+        head->addStretch(1);
+        head->addWidget(new QLabel(tr("Show")));
+        m_filter = new QComboBox();
+        m_filter->setObjectName(QStringLiteral("ftFilter"));
+        m_filter->addItem(tr("All"), ShowAll);
+        m_filter->addItem(tr("CQ only"), ShowCq);
+        m_filter->addItem(tr("CQ and calls to me"), ShowCqAndMe);
+        m_filter->addItem(tr("Calls to me only"), ShowMe);
+        m_filter->setToolTip(tr("Which decodes Band Activity shows. Rx Frequency always shows everything near "
+                                "your Rx frequency and everything to or from you."));
+        head->addWidget(m_filter);
+        m_find = new QLineEdit();
+        m_find->setObjectName(QStringLiteral("ftFind"));
+        m_find->setPlaceholderText(tr("Find (call, prefix, grid, DX...)"));
+        m_find->setClearButtonEnabled(true);
+        m_find->setMaximumWidth(220);
+        m_find->setToolTip(tr("Only lines containing this text (any case), e.g. a call, \"JA\", a grid or \"POTA\". "
+                              "Several words separated by spaces: lines with any of them."));
+        head->addWidget(m_find);
+        l->addLayout(head);
+        l->addWidget(m_band, 1);
+        panes->addWidget(box);
+        if (m_settings)
+        {
+            m_filter->setCurrentIndex(
+                std::max(0, m_filter->findData(m_settings->value(QStringLiteral("FT/Filter"), 0).toInt())));
+            m_find->setText(m_settings->value(QStringLiteral("FT/Find")).toString());
+        }
+        connect(m_filter,
+                &QComboBox::currentIndexChanged,
+                this,
+                [this](int)
+                {
+                    if (m_settings)
+                        m_settings->setValue(QStringLiteral("FT/Filter"), m_filter->currentData().toInt());
+                    applyFilter();
+                });
+        connect(m_find,
+                &QLineEdit::textChanged,
+                this,
+                [this](const QString &t)
+                {
+                    if (m_settings)
+                        m_settings->setValue(QStringLiteral("FT/Find"), t);
+                    applyFilter();
+                });
+    }
     panes->addWidget(wrap(tr("Rx Frequency"), m_rx));
     panes->setStretchFactor(0, 3);
     panes->setStretchFactor(1, 2);
 
     m_wf = new WaterfallWidget();
-    m_wf->setToolTip(tr("Click: Rx frequency.  Shift+click: Tx frequency.  Ctrl+click: both."));
+    m_wf->setToolTip(tr("Click: Rx frequency.  Right-click (or Shift+click): Tx frequency.  Ctrl+click: both.\n"
+                        "Ctrl+right-click: the waterfall menu (Live, Back 1 minute, Save picture)."));
+    m_wf->setRightClickTunes(true);
+    connect(m_wf, &WaterfallWidget::rightClicked, this, [this](double hz) { m_e->setTxHz(hz); });
 
     auto *split = new QSplitter(Qt::Vertical);
     split->addWidget(panes);
@@ -231,9 +302,33 @@ QWidget *FtPanel::buildTop()
     h->addWidget(m_log);
     m_options = new QPushButton(tr("Options..."));
     h->addWidget(m_options);
+    h->addWidget(new QLabel(tr("Waterfall")));
+    m_wfWidth = new QComboBox();
+    m_wfWidth->setObjectName(QStringLiteral("ftWaterfallWidth"));
+    m_wfWidth->addItem(tr("Filter width"), 0);
+    for (int hz : {3000, 3500, 4000, 4500, 5000})
+        m_wfWidth->addItem(tr("0-%1 Hz").arg(hz), hz);
+    m_wfWidth->setToolTip(tr("How wide the waterfall is. Filter width: follows the radio's receive filter when "
+                             "wfview reports it (else 3000 Hz). It always reaches your Rx and Tx frequencies."));
+    if (m_settings)
+        m_wfWidth->setCurrentIndex(
+            std::max(0, m_wfWidth->findData(m_settings->value(QStringLiteral("FT/WaterfallWidth"), 0).toInt())));
+    h->addWidget(m_wfWidth);
+    connect(m_wfWidth,
+            &QComboBox::currentIndexChanged,
+            this,
+            [this](int)
+            {
+                if (m_settings)
+                    m_settings->setValue(QStringLiteral("FT/WaterfallWidth"), m_wfWidth->currentData().toInt());
+                syncRange();
+            });
     h->addStretch(1);
     m_clock = new QLabel();
     m_clock->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    // Fixed width: a changing width would lay the whole tab out again every second.
+    m_clock->setMinimumWidth(
+        QFontMetrics(m_clock->font()).horizontalAdvance(QStringLiteral("00:00:00  Rx period 00/7.5 s ")));
     h->addWidget(m_clock);
     m_slotBar = new QProgressBar();
     m_slotBar->setTextVisible(false);
@@ -287,7 +382,7 @@ QWidget *FtPanel::buildBottom()
                             "and the QSO log."));
     left->addWidget(new QLabel(tr("My call")), r, 0);
     left->addWidget(m_myCall, r, 1);
-    left->addWidget(new QLabel(tr("Grid")), r, 2);
+    left->addWidget(new QLabel(tr("My grid")), r, 2);
     left->addWidget(m_myGrid, r, 3);
     ++r;
     m_dxCall = new QLineEdit();
@@ -296,9 +391,9 @@ QWidget *FtPanel::buildBottom()
     m_dxCall->setMaximumWidth(110);
     m_dxGrid = new QLineEdit();
     m_dxGrid->setMaximumWidth(80);
-    left->addWidget(new QLabel(tr("DX Call")), r, 0);
+    left->addWidget(new QLabel(tr("Call")), r, 0);
     left->addWidget(m_dxCall, r, 1);
-    left->addWidget(new QLabel(tr("DX Grid")), r, 2);
+    left->addWidget(new QLabel(tr("Grid")), r, 2);
     left->addWidget(m_dxGrid, r, 3);
     ++r;
     m_rpt = new QSpinBox();
@@ -313,11 +408,11 @@ QWidget *FtPanel::buildBottom()
     ++r;
     m_txHz = new QSpinBox();
     m_txHz->setObjectName(QStringLiteral("ftTxHz"));
-    m_txHz->setRange(int(ModemEngine::kMinHz), int(ModemEngine::kMaxHz));
+    m_txHz->setRange(int(FtEngine::kFtMinHz), int(FtEngine::kFtMaxHz));
     m_txHz->setSuffix(tr(" Hz"));
     m_rxHz = new QSpinBox();
     m_rxHz->setObjectName(QStringLiteral("ftRxHz"));
-    m_rxHz->setRange(int(ModemEngine::kMinHz), int(ModemEngine::kMaxHz));
+    m_rxHz->setRange(int(FtEngine::kFtMinHz), int(FtEngine::kFtMaxHz));
     m_rxHz->setSuffix(tr(" Hz"));
     m_txFromRx = new QPushButton(tr("Tx \u2190 Rx"));
     m_txFromRx->setToolTip(tr("Set the Tx frequency to the Rx frequency."));
@@ -505,7 +600,23 @@ void FtPanel::syncMarkers()
 {
     const double width = m_e->modeInfo().widthHz;
     m_wf->setMarker(m_e->rxHz() + width / 2.0, width);
-    m_wf->setGuides({m_e->txHz(), m_e->txHz() + width}, {tr("Tx"), QString()});
+    m_wf->setTxMarker(m_e->txHz() + width / 2.0, width); // red; Rx is the yellow one
+}
+
+void FtPanel::setFilterHz(int lowHz, int highHz)
+{
+    m_filterHigh = std::max(std::abs(lowHz), std::abs(highHz));
+    syncRange();
+}
+
+void FtPanel::syncRange()
+{
+    // Waterfall width: the radio's receive filter (when the server reports it) or the chosen width.
+    int top = m_wfWidth ? m_wfWidth->currentData().toInt() : 0;
+    if (top <= 0)
+        top = m_filterHigh > 0 ? std::clamp(m_filterHigh, 2500, 5000) : 3000;
+    top = std::max(top, int(std::ceil((std::max(m_e->rxHz(), m_e->txHz()) + m_e->modeInfo().widthHz) / 100.0)) * 100);
+    m_wf->setRange(0.0, double(std::min(top, 5000)));
 }
 
 void FtPanel::syncSettings()
@@ -527,6 +638,7 @@ void FtPanel::syncSettings()
         m_myCall->setText(m_e->myCall());
     m_level->setLevel(m_e->txLevel());
     syncMarkers();
+    syncRange();
 }
 
 void FtPanel::syncQso()
@@ -542,7 +654,12 @@ void FtPanel::syncQso()
     {
         if (!m_txEdit[i]->hasFocus())
             m_txEdit[i]->setText(m_e->txText(i + 1));
-        m_txEdit[i]->setStyleSheet(m_e->txCustom(i + 1) ? QStringLiteral("QLineEdit { color: #ffd070; }") : QString());
+        const QString style = m_e->txCustom(i + 1) ? QStringLiteral("QLineEdit { color: #ffd070; }") : QString();
+        if (style != m_txStyle[i])
+        {
+            m_txStyle[i] = style;
+            m_txEdit[i]->setStyleSheet(style);
+        }
         const QSignalBlocker b(m_next[i]);
         m_next[i]->setChecked(m_e->nextTx() == i + 1);
     }
@@ -567,12 +684,20 @@ void FtPanel::syncSlot()
                          .arg(int(sec))
                          .arg(period, 0, 'g', 3));
     m_slotBar->setValue(int(1000.0 * sec / period));
-    m_slotBar->setStyleSheet(m_e->transmitting()
-                                 ? QStringLiteral("QProgressBar::chunk { background-color: #c02020; }")
-                                 : (ours && m_e->txEnabled()
-                                        ? QStringLiteral("QProgressBar::chunk { background-color: #a08020; }")
-                                        : QStringLiteral("QProgressBar::chunk { background-color: #2f7a4c; }")));
-    m_wf->setTransmitting(m_e->transmitting());
+    // Restyled only when the state changes (a style sheet set 4 times a second makes the tab sluggish).
+    const int bar = m_e->transmitting() ? 2 : (ours && m_e->txEnabled() ? 1 : 0);
+    if (bar != m_barState)
+    {
+        m_barState = bar;
+        static const char *chunk[] = {"#2f7a4c", "#a08020", "#c02020"};
+        m_slotBar->setStyleSheet(
+            QStringLiteral("QProgressBar::chunk { background-color: %1; }").arg(QLatin1String(chunk[bar])));
+    }
+    if (m_e->transmitting() != m_wfTx)
+    {
+        m_wfTx = m_e->transmitting();
+        m_wf->setTransmitting(m_wfTx);
+    }
     QString info = m_e->slotState();
     if (!m_e->lastDecodeInfo().isEmpty())
         info += QStringLiteral("\n") + tr("Last: %1").arg(m_e->lastDecodeInfo());
@@ -603,44 +728,98 @@ void FtPanel::scrollIfAtEnd(QTableWidget *t, bool wasAtEnd)
         t->scrollToBottom();
 }
 
-void FtPanel::addRow(QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, bool separator)
+void FtPanel::addRow(QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, int kind)
 {
     while (t->rowCount() >= kMaxRows)
         t->removeRow(0);
     const int row = t->rowCount();
     t->insertRow(row);
-    if (separator)
+    const bool separator = kind & kSeparator;
+    // No row spans: Qt gets slow with thousands of them. A separator's text is in the Message column.
+    for (int c = 0; c < 5; ++c)
     {
-        auto *it = new QTableWidgetItem(cells.value(0));
-        it->setForeground(QColor(0x8a, 0x94, 0xa0));
-        it->setBackground(kSep);
-        it->setFlags(Qt::ItemIsEnabled);
-        t->setItem(row, 0, it);
-        t->setSpan(row, 0, 1, 5);
-        return;
-    }
-    for (int c = 0; c < cells.size() && c < 5; ++c)
-    {
-        auto *it = new QTableWidgetItem(cells.at(c));
-        if (c >= 1 && c <= 3)
-            it->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        if (bg.isValid())
-            it->setBackground(bg);
+        auto *it = new QTableWidgetItem(cells.value(c));
+        if (separator)
+        {
+            it->setForeground(QColor(0x8a, 0x94, 0xa0));
+            it->setBackground(kSep);
+            it->setFlags(Qt::ItemIsEnabled);
+        }
+        else
+        {
+            if (c >= 1 && c <= 3)
+                it->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            if (bg.isValid())
+                it->setBackground(bg);
+        }
         if (c == 0)
+        {
             it->setData(kRoleDecode, data);
+            it->setData(kRoleKind, kind);
+        }
         t->setItem(row, c, it);
     }
+    if (t == m_band && !passesFilter(row))
+        t->setRowHidden(row, true);
+}
+
+bool FtPanel::passesFilter(int row) const
+{
+    const QTableWidgetItem *first = m_band->item(row, 0);
+    const int kind = first ? first->data(kRoleKind).toInt() : kOther;
+    if (kind & kSeparator)
+        return true;
+    switch (m_filter ? m_filter->currentData().toInt() : int(ShowAll))
+    {
+    case ShowCq:
+        if (!(kind & kCq))
+            return false;
+        break;
+    case ShowCqAndMe:
+        if (!(kind & (kCq | kToMe)))
+            return false;
+        break;
+    case ShowMe:
+        if (!(kind & kToMe))
+            return false;
+        break;
+    default:
+        break;
+    }
+    const QString find = m_find ? m_find->text().trimmed() : QString();
+    if (find.isEmpty())
+        return true;
+    const QTableWidgetItem *msg = m_band->item(row, 4);
+    const QString text = msg ? msg->text() : QString();
+    const QStringList words = find.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (const QString &w : words)
+        if (text.contains(w, Qt::CaseInsensitive))
+            return true;
+    return false;
+}
+
+void FtPanel::applyFilter()
+{
+    m_band->setUpdatesEnabled(false);
+    for (int r = 0; r < m_band->rowCount(); ++r)
+        m_band->setRowHidden(r, !passesFilter(r));
+    m_band->setUpdatesEnabled(true);
+    m_band->scrollToBottom();
 }
 
 void FtPanel::addSeparator(QTableWidget *t, qint64 slotMs, int mode)
 {
     const QString when = QDateTime::fromMSecsSinceEpoch(slotMs, QTimeZone::utc()).toString(QStringLiteral("HH:mm:ss"));
     addRow(t,
-           {QStringLiteral("------------------  %1  %2  ------------------")
+           {QString(),
+            QString(),
+            QString(),
+            QString(),
+            QStringLiteral("------------  %1  %2  ------------")
                 .arg(when, mode == 1 ? QStringLiteral("FT4") : QStringLiteral("FT8"))},
            QColor(),
            QVariant(),
-           true);
+           kSeparator);
 }
 
 void FtPanel::addDecodes(qint64 slotMs, int mode, const QVector<FtDecode> &decodes)
@@ -661,11 +840,12 @@ void FtPanel::addDecodes(qint64 slotMs, int mode, const QVector<FtDecode> &decod
         const bool fromDx = !dx.empty() && ftx::sameCall(m.from, dx);
         QColor bg;
         if (toMe)
-            bg = kToMe;
+            bg = kToMeColour;
         else if (m.cq)
-            bg = kCq;
+            bg = kCqColour;
         else if (fromDx)
             bg = kDx;
+        const int kind = (m.cq ? kCq : kOther) | (toMe ? kToMe : kOther);
         QString text = d.msg;
         if (d.ap > 0)
             text += QStringLiteral("   a%1").arg(d.ap);
@@ -677,12 +857,12 @@ void FtPanel::addDecodes(qint64 slotMs, int mode, const QVector<FtDecode> &decod
                                    QString::number(qRound(d.freq)),
                                    QStringLiteral("~  ") + text};
         const QVariant data = QVariant::fromValue(d);
-        addRow(m_band, cells, bg, data, false);
+        addRow(m_band, cells, bg, data, kind);
         if (toMe || fromDx || std::fabs(d.freq - m_e->rxHz()) <= tol)
         {
             if (slotMs != m_lastRxSlot)
                 m_lastRxSlot = slotMs;
-            addRow(m_rx, cells, bg, data, false);
+            addRow(m_rx, cells, bg, data, kind);
         }
     }
     scrollIfAtEnd(m_band, bandEnd);
@@ -698,9 +878,9 @@ void FtPanel::addTx(qint64 slotMs, double hz, const QString &text)
             QString(),
             QString::number(qRound(hz)),
             QStringLiteral("~  ") + text},
-           kTx,
+           kTxColour,
            QVariant(),
-           false);
+           kOurTx);
     scrollIfAtEnd(m_rx, rxEnd);
 }
 

@@ -27,7 +27,10 @@ constexpr const char *kHost = "report.pskreporter.info";
 constexpr std::uint16_t kPort = 4739;
 constexpr const char *kTestHost = "pskreporter.info";
 constexpr std::uint16_t kTestPort = 14739;
-constexpr int kSendIntervalSec = 300;
+constexpr int kSendIntervalSec = 300; // a call is spotted again no sooner than this
+// Datagrams go out as soon as there is something to report, but no more often than this:
+// WSJT-X 3.0's interval (pskreporter.info/pskdev asks for five minutes; WSJT-X sends every 2).
+constexpr int kMinSendIntervalSec = 120;
 constexpr size_t kMaxDatagram = 1400; // stay under a usual MTU
 
 struct Receiver

@@ -112,6 +112,8 @@ signals:
     void radioInfoChanged(); // protocol, device, modulations, receive_only
     void frequencyChanged(qint64 hz);
     void modulationChanged(const QString &mode);
+    // The receive filter (TCI rx_filter_band), when the server reports it.
+    void filterChanged(int lowHz, int highHz);
     void radioTransmitChanged(bool on);
     // While transmitting (tx_sensors): ALC (wfview sends its ALC meter in the
     // "mic" field), output power and SWR as the server reports them.
@@ -135,6 +137,8 @@ private:
     void sendTxFrames(size_t frames);
     void resetStreamStats();
 
+    int m_filterLo = 0;
+    int m_filterHi = 0;
     std::unique_ptr<QWebSocket> m_ws;
     State m_state = State::Disconnected;
     QUrl m_url;
