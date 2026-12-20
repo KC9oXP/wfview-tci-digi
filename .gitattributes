@@ -1,0 +1,4 @@
+# Shell scripts must keep LF line endings (bash on Windows / MSYS2 runs them).
+*.sh text eol=lf
+# WSJT-X sources: kept exactly as taken.
+engine/wsjtx/** -text

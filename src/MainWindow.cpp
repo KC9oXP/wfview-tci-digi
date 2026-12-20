@@ -36,6 +36,8 @@
 #include "SquelchMeter.h"
 #include "SstvEngine.h"
 #include "SstvPanel.h"
+#include "FtEngine.h"
+#include "FtPanel.h"
 #include "WsprEngine.h"
 #include "WsprNet.h"
 #include "WsprPanel.h"
@@ -207,8 +209,10 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     m_amtor->loadSettings(m_settings);
     m_wspr = new WsprEngine(this);
     m_wspr->loadSettings(m_settings);
+    m_ft = new FtEngine(this);
+    m_ft->loadSettings(m_settings);
     m_wsprNet = new WsprNet(m_settings, this);
-    m_modems = {m_psk, m_hell, m_cwTx, m_olivia, m_mt63, m_sstv, m_amtor, m_wspr};
+    m_modems = {m_psk, m_hell, m_cwTx, m_olivia, m_mt63, m_sstv, m_amtor, m_ft, m_wspr};
     // Tune tone and CW ID: created before the tabs, which put their buttons in.
     m_tools = new TxTools(m_settings, this);
     m_txEngines = m_modems;
@@ -251,6 +255,7 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     m_mt63Panel = new Mt63Panel(m_mt63, m_settings);
     m_sstvPanel = new SstvPanel(m_sstv, m_settings);
     m_amtorPanel = new AmtorPanel(m_amtor, m_settings);
+    m_ftPanel = new FtPanel(m_ft, m_settings);
     m_wsprPanel = new WsprPanel(m_wspr, m_wsprNet, m_settings);
     m_navtexPanel = new NavtexPanel(m_navtex);
     m_wefaxPanel = new WefaxPanel(m_wefax);
@@ -262,6 +267,7 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     m_tabs->addTab(m_mt63Panel, tr("MT63"));
     m_tabs->addTab(m_sstvPanel, tr("SSTV"));
     m_tabs->addTab(m_amtorPanel, tr("AMTOR"));
+    m_tabs->addTab(m_ftPanel, QStringLiteral("FT8/FT4"));
     m_tabs->addTab(m_wsprPanel, tr("WSPR"));
     {
         auto *divider = new QLabel(tr("NAVTEX, WEFAX and WWV Time (to the right) only receive."));
@@ -293,6 +299,7 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
                     {m_mt63Panel, "MT63", true},
                     {m_sstvPanel, "SSTV", true},
                     {m_amtorPanel, "AMTOR", true},
+                    {m_ftPanel, "FT", true},
                     {m_wsprPanel, "WSPR", true},
                     {m_tabDivider, "ReadOnly", false},
                     {m_navtexPanel, "NAVTEX", false},
@@ -412,6 +419,7 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     connect(m_audio, &AudioHub::audio, m_mt63, &ModemEngine::pushAudio);
     connect(m_audio, &AudioHub::audio, m_sstv, &ModemEngine::pushAudio);
     connect(m_audio, &AudioHub::audio, m_wspr, &ModemEngine::pushAudio);
+    connect(m_audio, &AudioHub::audio, m_ft, &ModemEngine::pushAudio);
     connect(m_audio, &AudioHub::audio, m_amtor, &ModemEngine::pushAudio);
     connect(m_audio, &AudioHub::audio, m_navtex, &NavtexEngine::pushAudio);
     connect(m_audio, &AudioHub::audio, m_wefax, &WefaxEngine::pushAudio);
@@ -442,6 +450,7 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     connect(m_spectrum, &SpectrumEngine::line, m_oliviaPanel, &ModemPanel::addSpectrumLine);
     connect(m_spectrum, &SpectrumEngine::line, m_mt63Panel, &ModemPanel::addSpectrumLine);
     connect(m_spectrum, &SpectrumEngine::line, m_amtorPanel, &ModemPanel::addSpectrumLine);
+    connect(m_spectrum, &SpectrumEngine::line, m_ftPanel, &FtPanel::addSpectrumLine);
     connect(m_spectrum, &SpectrumEngine::line, m_navtexPanel, &NavtexPanel::addSpectrumLine);
     connect(m_spectrum, &SpectrumEngine::line, m_sstvPanel, &SstvPanel::addSpectrumLine);
     connect(m_spectrum, &SpectrumEngine::line, m_wefaxPanel, &WefaxPanel::addSpectrumLine);
@@ -698,6 +707,7 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     connect(m_olivia, &ModemEngine::textAppended, this, [this]() { markActivity(m_oliviaPanel); });
     connect(m_mt63, &ModemEngine::textAppended, this, [this]() { markActivity(m_mt63Panel); });
     connect(m_amtor, &ModemEngine::textAppended, this, [this]() { markActivity(m_amtorPanel); });
+    connect(m_ft, &FtEngine::decoded, this, [this]() { markActivity(m_ftPanel); });
     connect(m_navtex, &NavtexEngine::textAppended, this, [this]() { markActivity(m_navtexPanel); });
     updateQsoMode();
     fillPresetBox();
@@ -1191,6 +1201,9 @@ void MainWindow::buildMenus()
                                "SSTV: Martin, Scottie, Robot, PD modes, VIS, auto slant; send pictures.<br>"
                                "WEFAX: HF weather fax receive with APT start/stop and phasing.<br>"
                                "AMTOR: FEC (mode B) send and receive (receiver as NAVTEX).<br>"
+                               "FT8 / FT4: WSJT-X 3.0.2's own decoders and encoders (Joe Taylor K1JT, Steve "
+                               "Franke K9AN, Bill Somerville G4WJS and the WSJT Development Team), GPLv3; "
+                               "QSO sequencing after WSJT-X.<br>"
                                "WSPR: WSJT-X's wsprd decoder (K1JT, K9AN; Fano decoder KA9Q) via rtlsdr-wsprd "
                                "(VA2GKA); beacon, band hopping, WSPRnet.<br>"
                                "WWV Time: time code, clock comparison, audio clock and carrier calibration.<br><br>"
@@ -1515,6 +1528,9 @@ void MainWindow::updateWwvRadio()
     m_wspr->setRadio(m_client->isReady() ? m_client->frequencyHz() : 0,
                      m_client->modulation(),
                      m_client->radioTransmitting());
+    m_ft->setRadio(m_client->isReady() ? m_client->frequencyHz() : 0,
+                   m_client->modulation(),
+                   m_client->radioTransmitting());
 }
 
 void MainWindow::onFrequency(qint64 hz)
@@ -1848,6 +1864,7 @@ void MainWindow::updateRadioState()
     m_sstvPanel->setRadioState(ready, canTx, m_client->modulation());
     m_amtorPanel->setRadioState(ready, canTx, m_client->modulation());
     m_wsprPanel->setRadioState(ready, canTx, m_client->modulation());
+    m_ftPanel->setRadioState(ready, canTx, m_client->modulation());
     updateWwvRadio();
     m_freq->setEnabled(ready);
     m_mode->setEnabled(ready);
@@ -1869,6 +1886,7 @@ void MainWindow::saveAll()
     m_sstvPanel->saveState();
     m_amtorPanel->saveState();
     m_wsprPanel->saveState();
+    m_ftPanel->saveState();
     m_settings->beginGroup(QStringLiteral("Window"));
     m_settings->setValue(QStringLiteral("Geometry"), saveGeometry());
     m_settings->setValue(QStringLiteral("State"), saveState());
@@ -2148,6 +2166,10 @@ void MainWindow::wireLogs()
             &WsprEngine::logLine,
             this,
             [this](const QString &t) { m_session->add(QStringLiteral("WSPR"), tr("WSPR"), t); });
+    connect(m_ft,
+            &FtEngine::logLine,
+            this,
+            [this](const QString &t) { m_session->add(QStringLiteral("FT"), QStringLiteral("FT8/FT4"), t); });
     connect(m_wefax,
             &WefaxEngine::logLine,
             this,
@@ -2200,6 +2222,7 @@ void MainWindow::wireLogs()
     connect(m_psk, &ModemEngine::settingsChanged, this, &MainWindow::updateQsoMode);
     connect(m_olivia, &ModemEngine::settingsChanged, this, &MainWindow::updateQsoMode);
     connect(m_mt63, &ModemEngine::settingsChanged, this, &MainWindow::updateQsoMode);
+    connect(m_ft, &ModemEngine::settingsChanged, this, &MainWindow::updateQsoMode);
 
     // A callsign double-clicked (or "Log <call>") in any receive pane goes to the QSO log.
     connect(RxCalls::instance(),
@@ -2266,6 +2289,17 @@ void MainWindow::updateQsoMode()
         mode = QStringLiteral("SSTV");
     else if (w == m_wsprPanel)
         mode = QStringLiteral("WSPR");
+    else if (w == m_ftPanel)
+    {
+        // ADIF: FT8 is its own mode; FT4 is MFSK with SUBMODE FT4.
+        if (m_ft->mode() == ftx::Mode::FT4)
+        {
+            mode = QStringLiteral("MFSK");
+            sub = QStringLiteral("FT4");
+        }
+        else
+            mode = QStringLiteral("FT8");
+    }
     else if (w == m_amtorPanel)
     {
         mode = QStringLiteral("TOR");
@@ -2323,6 +2357,26 @@ QList<MainWindow::Preset> MainWindow::presets(const QString &tabKey) const
               QStringLiteral("20 m 14.233|14233000|USB"),
               QStringLiteral("15 m 21.340|21340000|USB"),
               QStringLiteral("10 m 28.680|28680000|USB")}},
+            {QStringLiteral("FT8/FT4"),
+             {QStringLiteral("160 m FT8 1.840|1840000|USB"),
+              QStringLiteral("80 m FT8 3.573|3573000|USB"),
+              QStringLiteral("80 m FT4 3.575|3575000|USB"),
+              QStringLiteral("60 m FT8 5.357|5357000|USB"),
+              QStringLiteral("40 m FT8 7.074|7074000|USB"),
+              QStringLiteral("40 m FT4 7.0475|7047500|USB"),
+              QStringLiteral("30 m FT8 10.136|10136000|USB"),
+              QStringLiteral("30 m FT4 10.140|10140000|USB"),
+              QStringLiteral("20 m FT8 14.074|14074000|USB"),
+              QStringLiteral("20 m FT4 14.080|14080000|USB"),
+              QStringLiteral("17 m FT8 18.100|18100000|USB"),
+              QStringLiteral("17 m FT4 18.104|18104000|USB"),
+              QStringLiteral("15 m FT8 21.074|21074000|USB"),
+              QStringLiteral("15 m FT4 21.140|21140000|USB"),
+              QStringLiteral("12 m FT8 24.915|24915000|USB"),
+              QStringLiteral("12 m FT4 24.919|24919000|USB"),
+              QStringLiteral("10 m FT8 28.074|28074000|USB"),
+              QStringLiteral("10 m FT4 28.180|28180000|USB"),
+              QStringLiteral("6 m FT8 50.313|50313000|USB")}},
             {QStringLiteral("WSPR"),
              {QStringLiteral("80 m 3.5686|3568600|USB"),
               QStringLiteral("40 m 7.0386|7038600|USB"),
@@ -2432,6 +2486,7 @@ void MainWindow::arrangeTabs(const QStringList &order)
                   m_mt63Panel,
                   m_sstvPanel,
                   m_amtorPanel,
+                  m_ftPanel,
                   m_wsprPanel,
                   m_tabDivider,
                   m_navtexPanel,
@@ -2819,6 +2874,23 @@ void MainWindow::wsprSlotDecoded(const WsprSlot &s)
     markActivity(m_wsprPanel);
 }
 
+void MainWindow::ftDecoded(qint64 slotMs, int mode, const QVector<FtDecode> &decodes)
+{
+    const qint64 dial = m_client->isReady() ? m_client->frequencyHz() : 0;
+    const QString name = mode == 1 ? QStringLiteral("FT4") : QStringLiteral("FT8");
+    for (const FtDecode &d : decodes)
+    {
+        m_gridTracker->ftDecode(slotMs, d.snr, d.dt, d.freq, mode == 1, d.msg);
+        if (dial <= 0 || !m_pskr->enabled())
+            continue;
+        // The sender of each standard message (and every CQ), as WSJT-X reports them.
+        const ftx::Message m = ftx::parse(d.msg.toStdString());
+        if (!m.standard || !ftx::isCall(m.from) || d.msg.contains(QLatin1Char('<')))
+            continue;
+        m_pskr->addSpot(QString::fromStdString(m.from), dial + qint64(std::llround(d.freq)), name);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // PSK Reporter
 // ---------------------------------------------------------------------------
@@ -2971,6 +3043,23 @@ void MainWindow::wirePskReporter()
             });
     if (m_wspr->grid().isEmpty())
         m_wspr->setGrid(m_pskr->myGrid());
+    // FT8 / FT4: the same station grid.
+    connect(m_qso, &QsoLogDock::myGridChanged, m_ft, &FtEngine::setGrid);
+    connect(m_pskr, &PskReporter::statusChanged, this, [this]() { m_ft->setGrid(m_pskr->myGrid()); });
+    connect(m_ft,
+            &ModemEngine::settingsChanged,
+            this,
+            [this]()
+            {
+                const QString g = m_ft->grid();
+                if (g.isEmpty() || !PskReporter::validGrid(g))
+                    return;
+                m_pskr->setMyGrid(g);
+                m_qso->setMyGrid(g);
+                m_wspr->setGrid(g);
+            });
+    if (m_ft->grid().isEmpty())
+        m_ft->setGrid(m_pskr->myGrid());
 
     // WSPR: band hops and the tab's Go button tune the radio (USB, or the USB data mode if in one);
     // every decoded slot goes to WSPRnet, PSK Reporter and GridTracker (each only if turned on).
@@ -2987,6 +3076,42 @@ void MainWindow::wirePskReporter()
     connect(m_wspr, &WsprEngine::tuneRequested, this, wsprTune);
     connect(m_wsprPanel, &WsprPanel::bandRequested, this, wsprTune);
     connect(m_wspr, &WsprEngine::slotDecoded, this, &MainWindow::wsprSlotDecoded);
+    // FT8 / FT4: every decode to PSK Reporter and GridTracker (each only if turned on); a finished
+    // QSO to the QSO log (asking first, or not, as set in the tab's Options).
+    connect(m_ft, &FtEngine::decoded, this, &MainWindow::ftDecoded);
+    connect(m_ft,
+            &FtEngine::logRequested,
+            this,
+            [this](const QString &call, const QString &grid, const QString &sent, const QString &rcvd,
+                   const QDateTime &start, const QString &mode, bool prompt)
+            {
+                Qso q;
+                q.call = call;
+                q.grid = ftx::isGrid(grid.toStdString()) ? grid : QString();
+                q.rstSent = sent;
+                q.rstRcvd = rcvd;
+                q.on = start;
+                q.off = QDateTime::currentDateTimeUtc();
+                if (mode == QLatin1String("FT4"))
+                {
+                    q.mode = QStringLiteral("MFSK");
+                    q.submode = QStringLiteral("FT4");
+                }
+                else
+                    q.mode = QStringLiteral("FT8");
+                q.freqHz = m_client->isReady() ? m_client->frequencyHz() : 0;
+                // Asked while the transmission goes on (the dialog does not stop the slot clock).
+                const bool done = m_qso->logExternal(q, prompt, this);
+                m_ft->qsoLogged(done);
+            });
+    connect(m_ft,
+            &FtEngine::halted,
+            this,
+            [this](const QString &why)
+            {
+                log(why);
+                statusBar()->showMessage(why, 10000);
+            });
     connect(m_wsprNet, &WsprNet::message, this, &MainWindow::log);
     m_wspr->setActive(m_tabs->currentWidget() == m_wsprPanel);
 
@@ -3212,6 +3337,11 @@ double MainWindow::currentAudioHz(double *halfWidthHz) const
     {
         audio = 1900.0 + m_sstv->offsetHz(); // middle of the 1500..2300 Hz picture tones
         half = 420;
+    }
+    else if (w == m_ftPanel)
+    {
+        audio = m_ft->rxHz() + m_ft->modeInfo().widthHz / 2.0;
+        half = m_ft->modeInfo().widthHz / 2.0;
     }
     else if (w == m_wsprPanel)
     {
@@ -3512,5 +3642,7 @@ QString MainWindow::currentSubMode() const
         return m_olivia->modeName();
     if (w == m_mt63Panel)
         return m_mt63->modeName();
+    if (w == m_ftPanel)
+        return QString::fromLatin1(m_ft->modeInfo().name);
     return QString();
 }

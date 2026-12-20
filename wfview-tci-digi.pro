@@ -1,5 +1,5 @@
 # wfview TCI Digi - stand-alone digital modes for wfview over TCI: CW, RTTY, PSK,
-# Feld Hell, Olivia/Contestia, MT63, SSTV, AMTOR FEC, WSPR, NAVTEX and WEFAX.
+# Feld Hell, Olivia/Contestia, MT63, SSTV, AMTOR FEC, FT8/FT4, WSPR, NAVTEX and WEFAX.
 # Qt 6 (Widgets, WebSockets, Network), C++17.
 
 TEMPLATE = app
@@ -8,7 +8,7 @@ QT += widgets websockets network
 CONFIG += c++17
 CONFIG -= console
 
-VERSION = 0.9.24
+VERSION = 0.9.25
 DEFINES += APP_VERSION=\\\"$$VERSION\\\"
 
 win32 {
@@ -84,6 +84,11 @@ HEADERS += \
     src/SquelchMeter.h \
     src/SquelchSetting.h \
     src/CallLookup.h \
+    src/FtxLibrary.h \
+    src/FtEngine.h \
+    src/FtPanel.h \
+    engine/ftxqso.h \
+    engine/fttxsource.h \
     src/WsprEngine.h \
     src/WsprPanel.h \
     src/WsprNet.h \
@@ -196,6 +201,9 @@ SOURCES += \
     src/SquelchControl.cpp \
     src/SquelchMeter.cpp \
     src/CallLookup.cpp \
+    src/FtxLibrary.cpp \
+    src/FtEngine.cpp \
+    src/FtPanel.cpp \
     src/WsprEngine.cpp \
     src/WsprPanel.cpp \
     src/WsprNet.cpp \

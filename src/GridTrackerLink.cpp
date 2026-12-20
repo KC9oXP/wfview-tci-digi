@@ -12,6 +12,7 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 
 #ifndef APP_VERSION
@@ -219,6 +220,25 @@ void GridTrackerLink::wsprSpot(qint64 slotUtcMs, int snr, double dt, qint64 rfHz
     send(wsjtx::wsprDecode(kId, d));
     ++m_decodes;
     m_sentLines << QStringLiteral("WSPR %1 %2 %3").arg(call, grid).arg(dbm);
+    if (m_sentLines.size() > 200)
+        m_sentLines.removeFirst();
+    emit statusChanged();
+}
+
+void GridTrackerLink::ftDecode(qint64 slotUtcMs, int snr, double dt, double audioHz, bool ft4, const QString &message)
+{
+    if (!m_enabled || message.trimmed().isEmpty())
+        return;
+    wsjtx::DecodeInfo d;
+    d.msSinceMidnightUtc = std::uint32_t(((slotUtcMs % 86400000LL) + 86400000LL) % 86400000LL);
+    d.snr = snr;
+    d.dt = dt;
+    d.df = std::uint32_t(std::max(0.0, audioHz));
+    d.mode = ft4 ? "+" : "~";
+    d.message = message.trimmed().toStdString();
+    send(wsjtx::decode(kId, d));
+    ++m_decodes;
+    m_sentLines << QStringLiteral("%1 %2").arg(ft4 ? QStringLiteral("FT4") : QStringLiteral("FT8"), message.trimmed());
     if (m_sentLines.size() > 200)
         m_sentLines.removeFirst();
     emit statusChanged();

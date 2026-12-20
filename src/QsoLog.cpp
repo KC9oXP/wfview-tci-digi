@@ -14,6 +14,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
@@ -595,13 +596,18 @@ void QsoLogDock::logQso()
     q.freqHz = m_hz;
     q.myCall = m_myCall;
     q.myGrid = m_myGrid->text().trimmed();
+    if (writeQso(q))
+        clearForm();
+}
 
+bool QsoLogDock::writeQso(const Qso &q)
+{
     QFile f(logPath());
     const bool fresh = !f.exists() || f.size() == 0;
     if (!f.open(QIODevice::Append | QIODevice::Text))
     {
         m_info->setText(tr("Cannot write %1").arg(logPath()));
-        return;
+        return false;
     }
     if (fresh)
         f.write(Adif::header().toUtf8());
@@ -611,7 +617,58 @@ void QsoLogDock::logQso()
     emit logged(tr("Logged %1 %2 %3").arg(q.call, q.submode.isEmpty() ? q.mode : q.submode, Adif::band(q.freqHz)));
     emit qsoLogged(q);
     m_info->setText(tr("Logged %1 at %2Z.").arg(q.call, q.off.toString(QStringLiteral("HH:mm"))));
-    clearForm();
+    return true;
+}
+
+bool QsoLogDock::logExternal(Qso q, bool prompt, QWidget *parent)
+{
+    if (q.call.trimmed().isEmpty())
+        return false;
+    q.call = q.call.trimmed().toUpper();
+    if (!q.off.isValid())
+        q.off = QDateTime::currentDateTimeUtc();
+    if (!q.on.isValid() || q.on > q.off)
+        q.on = q.off;
+    if (q.freqHz <= 0)
+        q.freqHz = m_hz;
+    if (q.myCall.isEmpty())
+        q.myCall = m_myCall;
+    if (q.myGrid.isEmpty())
+        q.myGrid = m_myGrid->text().trimmed();
+    // Name / QTH (and grid) looked up for this call in the form.
+    if (m_call->text().trimmed().compare(q.call, Qt::CaseInsensitive) == 0)
+    {
+        if (q.name.isEmpty())
+            q.name = m_name->text().trimmed();
+        if (q.qth.isEmpty())
+            q.qth = m_qth->text().trimmed();
+        if (q.grid.isEmpty())
+            q.grid = m_grid->text().trimmed();
+    }
+    if (prompt)
+    {
+        const QString what = tr("Log this QSO?\n\n%1   %2   %3\nSent %4   Rcvd %5%6\n%7 - %8 UTC")
+                                 .arg(q.call,
+                                      q.submode.isEmpty() ? q.mode : q.submode,
+                                      q.freqHz > 0 ? QStringLiteral("%1 MHz").arg(q.freqHz / 1e6, 0, 'f', 3) : QString(),
+                                      q.rstSent.isEmpty() ? QStringLiteral("-") : q.rstSent,
+                                      q.rstRcvd.isEmpty() ? QStringLiteral("-") : q.rstRcvd,
+                                      q.grid.isEmpty() ? QString() : tr("   Grid %1").arg(q.grid),
+                                      q.on.toString(QStringLiteral("HH:mm")),
+                                      q.off.toString(QStringLiteral("HH:mm")));
+        if (QMessageBox::question(parent ? parent : this, tr("Log QSO"), what, QMessageBox::Yes | QMessageBox::No,
+                                  QMessageBox::Yes)
+            != QMessageBox::Yes)
+        {
+            m_info->setText(tr("%1 not logged.").arg(q.call));
+            return false;
+        }
+    }
+    if (!writeQso(q))
+        return false;
+    if (m_call->text().trimmed().compare(q.call, Qt::CaseInsensitive) == 0)
+        clearForm();
+    return true;
 }
 
 void QsoLogDock::addRow(const Qso &q, bool top)

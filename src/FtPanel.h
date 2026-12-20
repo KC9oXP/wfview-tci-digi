@@ -1,0 +1,114 @@
+#pragma once
+
+// FT8 / FT4 tab, laid out like WSJT-X: Band Activity and Rx Frequency side by
+// side, the waterfall, the controls (Monitor, Erase, Enable Tx, Halt Tx, Log
+// QSO, Tx even/1st, Hold Tx Freq, Auto Seq), DX call / grid / report and the
+// six messages with their Next buttons and Now buttons. The mode (FT8 or FT4)
+// is picked at the top.
+
+#include "FtEngine.h"
+
+#include <QVector>
+#include <QWidget>
+
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QProgressBar;
+class QPushButton;
+class QRadioButton;
+class QSettings;
+class QSpinBox;
+class QTableWidget;
+class TxLevelSlider;
+class TxToolButtons;
+class WaterfallWidget;
+
+class FtPanel : public QWidget
+{
+    Q_OBJECT
+
+public:
+    FtPanel(FtEngine *engine, QSettings *settings, QWidget *parent = nullptr);
+    void saveState();
+    WaterfallWidget *waterfall() const
+    {
+        return m_wf;
+    }
+    // Rows in the two panes (for tests).
+    int bandActivityRows() const;
+    int rxFrequencyRows() const;
+
+public slots:
+    void setRadioState(bool ready, bool canTransmit, const QString &mode);
+    void addSpectrumLine(const QVector<float> &db, double hzPerBin);
+
+private slots:
+    void syncSettings();
+    void syncQso();
+    void syncSlot();
+    void addDecodes(qint64 slotMs, int mode, const QVector<FtDecode> &decodes);
+    void addTx(qint64 slotMs, double hz, const QString &text);
+    void rowActivated(QTableWidget *table, int row);
+    void editOptions();
+
+private:
+    QWidget *buildTop();
+    QWidget *buildBottom();
+    void addRow(QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, bool separator);
+    void addSeparator(QTableWidget *t, qint64 slotMs, int mode);
+    void scrollIfAtEnd(QTableWidget *t, bool wasAtEnd);
+    static bool atEnd(QTableWidget *t);
+    void syncMarkers();
+
+    FtEngine *m_e;
+    QSettings *m_settings;
+
+    QLabel *m_libBanner = nullptr;
+    QComboBox *m_mode = nullptr;
+    QPushButton *m_monitor = nullptr;
+    QPushButton *m_erase = nullptr;
+    QComboBox *m_depth = nullptr;
+    QCheckBox *m_ap = nullptr;
+    QPushButton *m_enableTx = nullptr;
+    QPushButton *m_halt = nullptr;
+    QPushButton *m_log = nullptr;
+    QPushButton *m_options = nullptr;
+    QLabel *m_clock = nullptr;
+    QProgressBar *m_slotBar = nullptr;
+
+    QTableWidget *m_band = nullptr;
+    QTableWidget *m_rx = nullptr;
+    WaterfallWidget *m_wf = nullptr;
+
+    QLineEdit *m_myCall = nullptr;
+    QLineEdit *m_myGrid = nullptr;
+    QLineEdit *m_dxCall = nullptr;
+    QLineEdit *m_dxGrid = nullptr;
+    QSpinBox *m_rpt = nullptr;
+    QLabel *m_rcvd = nullptr;
+    QPushButton *m_gen = nullptr;
+    QPushButton *m_cq = nullptr;
+    QPushButton *m_clearDx = nullptr;
+    QSpinBox *m_txHz = nullptr;
+    QSpinBox *m_rxHz = nullptr;
+    QPushButton *m_txFromRx = nullptr;
+    QPushButton *m_rxFromTx = nullptr;
+    QCheckBox *m_hold = nullptr;
+    QCheckBox *m_txFirst = nullptr;
+    QCheckBox *m_autoSeq = nullptr;
+    QRadioButton *m_next[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    QLineEdit *m_txEdit[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    QPushButton *m_now[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    TxLevelSlider *m_level = nullptr;
+    TxToolButtons *m_tools = nullptr;
+    QLabel *m_status = nullptr;
+    QLabel *m_info = nullptr;
+    QLabel *m_clockHint = nullptr;
+
+    qint64 m_lastBandSlot = -1;
+    qint64 m_lastRxSlot = -1;
+    bool m_ready = false;
+    bool m_canTx = false;
+};

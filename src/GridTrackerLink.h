@@ -63,6 +63,8 @@ public:
     // A WSPR spot (sent as WSJT-X's WSPRDecode). slotUtcMs: start of the 2-minute slot.
     void wsprSpot(qint64 slotUtcMs, int snr, double dt, qint64 rfHz, int drift, const QString &call,
                   const QString &grid, int dbm);
+    // An FT8 / FT4 decode, sent exactly as WSJT-X sends it (mode "~" FT8, "+" FT4).
+    void ftDecode(qint64 slotUtcMs, int snr, double dt, double audioHz, bool ft4, const QString &message);
 
     void editSettings(QWidget *parent);
 

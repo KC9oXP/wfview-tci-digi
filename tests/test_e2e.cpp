@@ -36,6 +36,9 @@
 #include "SstvPanel.h"
 #include "TciClient.h"
 #include "TxPowerWatch.h"
+#include "FtEngine.h"
+#include "FtPanel.h"
+#include "FtxLibrary.h"
 #include "TxTools.h"
 #include "WefaxEngine.h"
 #include "WwvEngine.h"
@@ -74,6 +77,7 @@
 #include <QSettings>
 #include <QSlider>
 #include <QTabWidget>
+#include <QSpinBox>
 #include <QTableWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -2743,6 +2747,76 @@ static void runHellColours()
     CHECK(rx2 && (rx2->ink() == hellcolours::kBuiltIn[0].ink));
 }
 
+static void runFtPanel()
+{
+    std::printf("\n=== 0.9.25: FT8 / FT4 tab ===\n");
+    QTemporaryDir tmp;
+    QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("Station/MyCall"), QStringLiteral("KC9OXP"));
+    settings.setValue(QStringLiteral("Station/MyGrid"), QStringLiteral("EN71ar"));
+    FtEngine ft;
+    ft.loadSettings(&settings);
+    FtPanel panel(&ft, &settings);
+    panel.resize(1200, 800);
+    auto *mode = panel.findChild<QComboBox *>(QStringLiteral("ftMode"));
+    auto *band = panel.findChild<QTableWidget *>(QStringLiteral("ftBandActivity"));
+    auto *dx = panel.findChild<QLineEdit *>(QStringLiteral("ftDxCall"));
+    auto *tx1 = panel.findChild<QLineEdit *>(QStringLiteral("ftTx1"));
+    auto *tx6 = panel.findChild<QLineEdit *>(QStringLiteral("ftTx6"));
+    auto *first = panel.findChild<QCheckBox *>(QStringLiteral("ftTxFirst"));
+    auto *rxHz = panel.findChild<QSpinBox *>(QStringLiteral("ftRxHz"));
+    CHECK(mode && band && dx && tx1 && tx6 && first && rxHz);
+    if (!mode || !band || !dx || !tx1 || !tx6 || !first || !rxHz)
+        return;
+    std::printf("  decoder library: %s\n",
+                ft.libraryReady() ? qPrintable(FtxLibrary::instance().path()) : qPrintable(ft.libraryError()));
+    CHECK(mode->count() == 2 && mode->currentText() == QStringLiteral("FT8"));
+    CHECK(tx6->text() == QStringLiteral("CQ KC9OXP EN71"));
+    CHECK(!ft.txEnabled());
+
+    // Decodes shown in Band Activity (a separator for the period, then the lines).
+    const qint64 slot = ftx::slotStart(ftx::Mode::FT8, QDateTime::currentMSecsSinceEpoch()) - 15000;
+    FtDecode cq;
+    cq.slotMs = slot;
+    cq.snr = -12;
+    cq.dt = 0.1;
+    cq.freq = 1234;
+    cq.msg = QStringLiteral("CQ W1AW FN31");
+    FtDecode other = cq;
+    other.freq = 2000;
+    other.msg = QStringLiteral("K1ABC N0XYZ -05");
+    emit ft.decoded(slot, 0, QVector<FtDecode> {cq, other});
+    QCoreApplication::processEvents();
+    CHECK(panel.bandActivityRows() == 3);
+    CHECK(band->item(1, 4) && band->item(1, 4)->text().contains(QStringLiteral("CQ W1AW FN31")));
+    // Double-click the CQ: W1AW is called with Tx1 on its frequency, in the other period.
+    emit band->cellDoubleClicked(1, 0);
+    QCoreApplication::processEvents();
+    std::printf("  DX %s, Tx1 \"%s\", Rx %d Hz, Tx %d Hz\n",
+                qPrintable(dx->text()),
+                qPrintable(tx1->text()),
+                rxHz->value(),
+                qRound(ft.txHz()));
+    CHECK(dx->text() == QStringLiteral("W1AW"));
+    CHECK(tx1->text() == QStringLiteral("W1AW KC9OXP EN71"));
+    CHECK(ft.nextTx() == 1);
+    CHECK(rxHz->value() == 1234 && qRound(ft.txHz()) == 1234);
+    CHECK(first->isChecked() == !ftx::isFirstSlot(ftx::Mode::FT8, slot));
+    CHECK(ft.txEnabled()); // double-click turns Enable Tx on
+    ft.haltTx();
+    CHECK(!ft.txEnabled());
+    // FT4 and back; the mode is saved.
+    mode->setCurrentIndex(1);
+    CHECK(ft.mode() == ftx::Mode::FT4);
+    CHECK(settings.value(QStringLiteral("FT/Mode")).toString() == QStringLiteral("FT4"));
+    mode->setCurrentIndex(0);
+    CHECK(ft.mode() == ftx::Mode::FT8);
+    if (ft.libraryReady())
+    {
+        CHECK(ft.checkMessage(QStringLiteral("w1aw kc9oxp en71")) == QStringLiteral("W1AW KC9OXP EN71"));
+    }
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -2778,6 +2852,7 @@ int main(int argc, char *argv[])
     runSquelch();
     runSstvBoxes();
     runHellColours();
+    runFtPanel();
     runSstvRedecode();
     runWwv();
     runMemories();

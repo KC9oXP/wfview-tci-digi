@@ -26,6 +26,9 @@ class QsoLogDock;
 class SessionLog;
 class SstvEngine;
 class SstvPanel;
+class FtEngine;
+class FtPanel;
+struct FtDecode;
 class WsprEngine;
 class WsprNet;
 class WsprPanel;
@@ -208,8 +211,11 @@ private:
     WwvPanel *m_wwvPanel = nullptr;
     void updateWwvRadio();
     void wsprSlotDecoded(const WsprSlot &s);
+    void ftDecoded(qint64 slotMs, int mode, const QVector<FtDecode> &decodes);
     AmtorEngine *m_amtor = nullptr;
     AmtorPanel *m_amtorPanel = nullptr;
+    FtEngine *m_ft = nullptr; // FT8 / FT4 (WSJT-X's decoder)
+    FtPanel *m_ftPanel = nullptr;
     TxTools *m_tools = nullptr;
     UpdateCheck *m_update = nullptr;
     CallLookup *m_lookup = nullptr;

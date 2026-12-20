@@ -83,6 +83,8 @@ QString PskReporter::modeFor(const QString &tab, const QString &subMode)
         return QStringLiteral("MT63");
     if (t == QLatin1String("AMTOR"))
         return QStringLiteral("AMTORFEC");
+    if (t == QLatin1String("FT8/FT4"))
+        return subMode.toUpper() == QLatin1String("FT4") ? QStringLiteral("FT4") : QStringLiteral("FT8");
     return QString(); // Hell (pictures of text), SSTV, NAVTEX, WEFAX, WWV: no callsigns to read
 }
 

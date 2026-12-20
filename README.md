@@ -6,7 +6,7 @@
 > station: an IC-7610 and an FT-991A, each with wfview v3. When you transmit, start into a
 > dummy load or at low power and keep an eye on the radio. Bug reports and test results
 > are welcome in the Issues tab. The WSPR tab (new in 0.9.17) has hardly been tested on the
-> air yet.
+> air yet, and the FT8/FT4 tab (new in 0.9.25) not at all.
 
 **wfview TCI Digi** is a stand-alone digital-modes program for **wfview**. wfview runs
 the radio; this program connects to wfview's **TCI** server (Transceiver Control
@@ -37,6 +37,7 @@ wfview reaches the radio over LAN or over USB.
 | **MT63** | yes | yes | 500 / 1000 / 2000 Hz, short or long interleave (MT63-1KL for net traffic); fldigi's code |
 | **SSTV** | yes | yes | Martin, Scottie, Robot, PD modes; auto start, auto slant, auto offset; decode a manual start again in another mode or try all modes; send a picture with CQ / answer / report / 73 text, a timestamp and two custom text or picture boxes |
 | **AMTOR FEC** | yes | yes | Mode B (SITOR-B style), 100 baud |
+| **FT8 / FT4** | yes | yes | WSJT-X's own decoders and encoders; Band Activity / Rx Frequency, double-click to answer, Auto Seq, Tx1-Tx6, logs the QSO; PSK Reporter / GridTracker |
 | **WSPR** | yes | yes (beacon) | WSJT-X's decoder; 2-minute slots, TX %, band hopping, finds free offsets, uploads to WSPRnet / PSK Reporter / GridTracker |
 | **NAVTEX** | yes | - | 518 / 490 kHz and SITOR-B on HF |
 | **WEFAX** | yes | - | HF weather fax, 60-240 LPM, straightens and saves the chart |
@@ -133,7 +134,7 @@ presets, Memories, Auto TX level), but the decoders work the same way.
 
 ## The modes in detail
 
-The tabs that can transmit (CW, RTTY, PSK, Hell, Olivia, MT63, SSTV, AMTOR, WSPR) come first; a
+The tabs that can transmit (CW, RTTY, PSK, Hell, Olivia, MT63, SSTV, AMTOR, FT8/FT4, WSPR) come first; a
 *Read only* divider separates the receive-only tabs (NAVTEX, WEFAX, WWV Time). Drag tabs
 to put them in your own order (kept across restarts); transmit tabs stay left of *Read only*
 and receive-only tabs right of it. *View > Reset tab order* puts them back. Every
@@ -357,6 +358,62 @@ and a **squelch meter**.
   phasing signals first and the end-of-emission signal last. Typing as you go is fine.
 - Receives with the same decoder as NAVTEX; *Reverse* for LSB or inverted stations. On the
   amateur bands AMTOR belongs in the RTTY/data segments.
+
+### FT8 and FT4 (receive and transmit)
+
+One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to about -21 dB) or
+**FT4** (7.5 s, for contests, about -17.5 dB) at the top. Asked for in
+[issue #5](https://github.com/KC9oXP/wfview-tci-digi/issues/5).
+
+- **The decoders are WSJT-X's own** (WSJT-X 3.0.2's Fortran, by K1JT, K9AN, G4WJS and the WSJT
+  Development Team), not a re-write: the same passes as WSJT-X (FT8 at 11.8, 13.5 and 14.4 s,
+  each taking out what was already decoded), the same depth settings (Fast / Normal / Deep) and
+  the same a-priori decoding (*AP*: uses the calls of the QSO in progress to dig out weaker
+  replies, shown as `a1` ... `a7` after the message). Transmit messages and audio come from
+  WSJT-X's encoders too. They are built into a small library, `ftx.dll` / `libftx.so` /
+  `libftx.dylib` (two copies: `ftx` decodes, `ftx_tx` makes the transmit audio), shipped next
+  to the program; see [Building](#building).
+- **Over the one TCI link:** no virtual audio cables and no separate CAT, as with the other tabs.
+  Stock WSJT-X has no TCI.
+- **The PC clock must be right to well under a second.** The tab shows the median DT of the
+  stations heard and warns past 0.5 s; the WWV Time tab can check and set the clock.
+- **Band Activity** (left) shows every decode, with a line between periods; **Rx Frequency**
+  (right) the decodes near your Rx frequency, everything to or from you and the station you work,
+  and your own transmissions. Colours as in WSJT-X: green CQ, red calling you, yellow your
+  transmissions, blue the station you work. *Erase* clears both.
+- **Waterfall:** click sets the Rx frequency, Shift+click the Tx frequency, Ctrl+click both.
+  The green marker is Rx, the "Tx" lines your transmit signal.
+- **Answering:** double-click a CQ and the program sets the DX call, grid and report, moves Rx
+  (and Tx, unless *Hold Tx Freq*) to the station, picks the other period (*Tx even/1st*) and
+  turns *Enable Tx* on; the next message is Tx1 (`W1AW KC9OXP EN71`, or Tx2 with *Skip Tx1* in
+  *Options*). Double-clicking a message to you moves the exchange to the right step. Shift+double-
+  click also moves Tx when Hold Tx Freq is on.
+- **Calling CQ:** *CQ* (or Tx6 and *Enable Tx*). With *Auto Seq*, the first station that answers
+  is worked, others are left (as in WSJT-X).
+- **Auto Seq** follows WSJT-X's rules for the standard exchange: grid -> report (Tx2), report ->
+  R+report (Tx3), R+report -> RR73 (Tx4, or RRR in *Options*), RR73/RRR -> 73 (Tx5). The first 73
+  or RR73 you send logs the QSO and turns *Enable Tx* off (that transmission still goes out); 73
+  received after your RR73 does the same. While you call a station (Tx1), if it starts working
+  someone else near your Tx frequency, Tx is halted so as not to QRM them.
+- *Enable Tx* transmits the next message in your periods; turned on a little late (up to 2 s for
+  FT8, 1 s for FT4) it still sends, as WSJT-X does (the start is cut off). *Halt Tx* stops at once.
+  *Now* next to a message sends it from this period if still possible. A message changed in the
+  first seconds of a transmission (a late decode, Now) is swapped in. Messages can be typed
+  (free text: up to 13 characters; *Generate Std Msgs* puts the standard ones back). Enable Tx is
+  always off when the program starts.
+- **Tx watchdog** (*Options*, 6 minutes by default): Enable Tx goes off when the same message has
+  been sent that long.
+- **Logging:** when a QSO ends the program asks before logging it (*Options*: or logs it at once,
+  or not at all; *Log QSO* logs by hand). It goes into the QSO log's ADIF file as FT8, or MFSK with
+  SUBMODE FT4, with the reports, grid and start / end times, and from there to GridTracker, QRZ or
+  LoTW as set in *Logging and uploads*. *Clear DX call and grid after logging* is in *Options*.
+- **Spotting:** every decoded sender to PSK Reporter (when it is on), and every decode to
+  GridTracker as WSJT-X's own decode message (when the link is on), so GridTracker shows FT8/FT4
+  traffic exactly as it does from WSJT-X. Decodes and transmissions are also written to
+  `ft-all.txt` in the logs folder (like WSJT-X's ALL.TXT).
+- Presets: the FT8 and FT4 dials for 160-6 m (USB; the radio must be in its USB data mode).
+- Not yet: Fox/Hound, the contest exchanges (ARRL Digi, Field Day, RTTY Roundup, EU VHF),
+  FST4 / Q65 / MSK144, and calling a station from GridTracker.
 
 ### WSPR (receive and beacon transmit)
 
@@ -811,6 +868,21 @@ qmake ../wfview-tci-digi.pro CONFIG+=release
 make          # nmake with MSVC on Windows
 ```
 
+The FT8/FT4 tab needs WSJT-X's decoder library, built from `engine/wsjtx` with gfortran and
+FFTW (the app loads it at run time, so the app itself needs no Fortran and builds with MSVC):
+
+```
+# Linux:   sudo apt install gfortran libfftw3-dev
+# macOS:   brew install gcc fftw
+# Windows: MSYS2, "MSYS2 MINGW64" shell:
+#          pacman -S --needed mingw-w64-x86_64-gcc-fortran mingw-w64-x86_64-fftw
+engine/wsjtx/build-ftx.sh build/ftx
+```
+
+This makes `ftx` and `ftx_tx` (`.dll` statically linked on Windows, `lib*.so`, `lib*.dylib`);
+put both next to the program (the AppImage has them in `usr/lib`). Without them the tab says
+so and the rest of the program works. See `engine/wsjtx/README.md`.
+
 Tests. The modems are Qt-free engines (`engine/`), each tested encoder -> decoder with
 noise, clock error and frequency offsets:
 
@@ -851,6 +923,11 @@ g++ -std=c++17 -O2 -Iengine tests/test_rsid.cpp engine/rsidcore.cpp engine/spect
 # WSPR: messages, encode -> modulate -> noise -> resample -> decode (SNR, DT, frequency),
 # Type 2/3 messages and hashes, free offsets, hopping schedule, TX %, WSPRnet queries
 g++ -std=c++17 -O2 -Iengine tests/test_wspr.cpp engine/wsprcore.cpp engine/wsprd/*.cpp -o test_wspr
+# FT8/FT4 message parsing and WSJT-X's QSO sequencing (both sides of a QSO, double-clicks)
+g++ -std=c++17 -O2 -Iengine tests/test_ftxqso.cpp -o test_ftxqso
+# FT8/FT4 engine in real time with the library (~1.5 min): decodes WSJT-X-made signals, then a
+# whole FT4 QSO with Auto Seq, every transmission decoded again (copy ftx/ftx_tx next to it)
+qmake ../tests/test_ftengine.pro && make && ./test_ftengine
 
 # End to end against a mock of wfview's TCI server (~3 min); --new runs only the
 # newer parts (WAV playback into the newer decoders, logs, Olivia / SSTV / AMTOR
@@ -941,4 +1018,8 @@ encoder and the receive method are theirs. `engine/wsprd` is the WSPR decoder `w
 WSJT-X (Copyright (C) 2001-2018 Joe Taylor K1JT, 2014-2018 Steven Franke K9AN, GPLv3), with
 the sequential Fano decoder by Phil Karn KA9Q, in the library form of rtlsdr-wsprd
 (Guenael Jouchet VA2GKA, GPLv3); FFTW was replaced by a small built-in FFT and the hash table
-moved into memory - see `engine/wsprd/README-WFVIEW.txt`.
+moved into memory - see `engine/wsprd/README-WFVIEW.txt`. `engine/wsjtx` is WSJT-X 3.0.2's FT8/FT4
+decoder and encoder (Copyright (C) Joe Taylor K1JT, Steve Franke K9AN, Bill Somerville G4WJS and
+the WSJT Development Team, GPLv3), the Fortran files unchanged, with a C interface and a
+Boost-free CRC added - see `engine/wsjtx/README.md`. The FT8/FT4 QSO sequencing follows
+WSJT-X's `MainWindow::processMessage`.

@@ -76,6 +76,11 @@ HEADERS += \
     ../src/SquelchMeter.h \
     ../src/SquelchSetting.h \
     ../src/CallLookup.h \
+    ../src/FtxLibrary.h \
+    ../src/FtEngine.h \
+    ../src/FtPanel.h \
+    ../engine/ftxqso.h \
+    ../engine/fttxsource.h \
     ../src/WsprEngine.h \
     ../src/WsprPanel.h \
     ../src/WsprNet.h \
@@ -151,6 +156,9 @@ SOURCES += \
     ../src/SquelchControl.cpp \
     ../src/SquelchMeter.cpp \
     ../src/CallLookup.cpp \
+    ../src/FtxLibrary.cpp \
+    ../src/FtEngine.cpp \
+    ../src/FtPanel.cpp \
     ../src/WsprEngine.cpp \
     ../src/WsprPanel.cpp \
     ../src/WsprNet.cpp \

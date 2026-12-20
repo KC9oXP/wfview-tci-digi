@@ -303,7 +303,7 @@ inline bool emissionForTab(const std::string &tab, Emission &e)
     else if (t == "sstv")
         e = Emission::Image;
     else if (t == "rtty" || t == "psk" || t == "hell" || t == "olivia" || t == "mt63" || t == "amtor"
-             || t == "wspr")
+             || t == "wspr" || t == "ft8/ft4" || t == "ft8" || t == "ft4")
         e = Emission::Data;
     else
         return false;

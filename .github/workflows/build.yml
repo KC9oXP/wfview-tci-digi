@@ -27,8 +27,16 @@ jobs:
           arch: linux_gcc_64
           modules: qtwebsockets
           cache: true
+      - name: FT8/FT4 library (WSJT-X Fortran)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran libfftw3-dev
+          engine/wsjtx/build-ftx.sh "$PWD/ftx"
+          ls -l ftx/*.so
       - name: Qt-free unit tests
         run: |
+          g++ -std=c++17 -O2 -Wall -Iengine tests/test_ftxqso.cpp -o test_ftxqso
+          ./test_ftxqso
           g++ -std=c++17 -O2 -Wall -Isrc -Iengine tests/test_protocol.cpp src/tciprotocol.cpp engine/rttycore.cpp engine/rttytxsource.cpp -o test_protocol
           ./test_protocol
           g++ -std=c++17 -O2 -Isrc -Iengine -Iengine/ggmorse/include tests/test_cw.cpp src/tciprotocol.cpp engine/ggmorse/src/ggmorse.cpp engine/ggmorse/src/resampler.cpp -o test_cw
@@ -92,6 +100,13 @@ jobs:
           mkdir build && cd build
           qmake ../wfview-tci-digi.pro CONFIG+=release
           make -j4
+      - name: FT8/FT4 engine test (real time, about 1.5 minutes)
+        run: |
+          mkdir build-ft && cd build-ft
+          qmake ../tests/test_ftengine.pro CONFIG+=release
+          make -j4
+          cp ../ftx/*.so .
+          ./test_ftengine
       - name: End-to-end test against the mock wfview TCI server
         env:
           QT_QPA_PLATFORM: offscreen
@@ -99,6 +114,7 @@ jobs:
           mkdir build-tests && cd build-tests
           qmake ../tests/test_e2e.pro CONFIG+=release
           make -j4
+          cp ../ftx/*.so .
           g++ -std=c++17 -O2 ../tests/fake_tqsl.cpp -o fake_tqsl
           mkdir -p ../screens
           ./test_e2e --screens ../screens
@@ -120,8 +136,10 @@ jobs:
           export QMAKE=$(command -v qmake)
           export LD_LIBRARY_PATH="$QT_ROOT_DIR/lib:$LD_LIBRARY_PATH"
           export LINUXDEPLOY_OUTPUT_VERSION="$ver"
+          # The FT8/FT4 library goes in usr/lib with what it needs (libgfortran, libfftw3f).
           ./linuxdeploy-x86_64.AppImage --appdir AppDir \
             --executable build/wfview-tci-digi \
+            --library ftx/libftx.so --library ftx/libftx_tx.so \
             --desktop-file dist/linux/wfview-tci-digi.desktop \
             --icon-file icons/wfview-tci-digi.png \
             --plugin qt --output appimage
@@ -131,7 +149,7 @@ jobs:
           done
           ls -l "$out"
           # Checks: nothing missing in the bundled app and the X11 platform plugin, and the app starts.
-          if ldd AppDir/usr/bin/wfview-tci-digi AppDir/usr/plugins/platforms/libqxcb.so | grep "not found"; then
+          if LD_LIBRARY_PATH=AppDir/usr/lib ldd AppDir/usr/bin/wfview-tci-digi AppDir/usr/plugins/platforms/libqxcb.so AppDir/usr/lib/libftx.so AppDir/usr/lib/libftx_tx.so | grep "not found"; then
             echo "missing libraries in the AppImage"; exit 1
           fi
           QT_QPA_PLATFORM=offscreen timeout 30 ./"$out" --version
@@ -162,6 +180,18 @@ jobs:
           modules: qtwebsockets
           cache: true
       - uses: ilammy/msvc-dev-cmd@v1
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc-fortran mingw-w64-x86_64-fftw
+      - name: FT8/FT4 library (WSJT-X Fortran, MSYS2 gfortran)
+        shell: msys2 {0}
+        run: |
+          engine/wsjtx/build-ftx.sh "$PWD/ftx"
+          ls -l ftx/*.dll
+          # Statically linked: only Windows' own DLLs.
+          objdump -p ftx/ftx.dll | grep "DLL Name"
       - name: Build app
         shell: cmd
         run: |
@@ -176,6 +206,8 @@ jobs:
           nmake
           cl /nologo /EHsc ..\tests\fake_tqsl.cpp /Fe:fake_tqsl.exe
           windeployqt --release --no-translations release\test_e2e.exe
+          copy ..\ftx\ftx.dll release\
+          copy ..\ftx\ftx_tx.dll release\
           release\test_e2e.exe
       - name: Package
         shell: pwsh
@@ -184,6 +216,7 @@ jobs:
           $out = "wfview-tci-digi-$ver-win64"
           New-Item -ItemType Directory $out | Out-Null
           Copy-Item build\release\wfview-tci-digi.exe $out\
+          Copy-Item ftx\ftx.dll, ftx\ftx_tx.dll $out\
           # Qt's own Japanese texts (Yes / No ...) for the Japanese translation; add a
           # language here when a new catalog is added to TRANSLATIONS.
           windeployqt --release --translations ja --no-system-d3d-compiler --no-opengl-sw "$out\wfview-tci-digi.exe"
@@ -208,8 +241,14 @@ jobs:
           version: ${{ env.QT_VERSION }}
           modules: qtwebsockets
           cache: true
+      - name: FT8/FT4 library (WSJT-X Fortran)
+        run: |
+          brew install gcc fftw
+          FC="$(ls $(brew --prefix gcc)/bin/gfortran-* | head -1)" engine/wsjtx/build-ftx.sh "$PWD/ftx"
+          ls -l ftx/*.dylib
       - name: Build app
         run: |
           mkdir build && cd build
           qmake ../wfview-tci-digi.pro CONFIG+=release
           make -j4
+          cp ../ftx/*.dylib wfview-tci-digi.app/Contents/MacOS/ 2>/dev/null || cp ../ftx/*.dylib .

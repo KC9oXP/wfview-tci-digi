@@ -78,6 +78,11 @@ public:
         m_measured = std::move(f);
     }
     // Modes the measured report exists for (the checkbox is hidden on the others).
+    // A QSO made by another part of the app (FT8 / FT4): written as given, after asking
+    // first if prompt is set. Name / QTH come from the form when it holds the same call.
+    // Returns true if it was written.
+    bool logExternal(Qso q, bool prompt, QWidget *parent = nullptr);
+
     static bool measurable(const QString &mode)
     {
         return mode == QLatin1String("SSTV") || mode == QLatin1String("PSK");
@@ -99,6 +104,7 @@ private slots:
 
 private:
     void addRow(const Qso &q, bool top);
+    bool writeQso(const Qso &q);
     QString defaultRst() const;
     void startLookup();
     void updateMeasured();
