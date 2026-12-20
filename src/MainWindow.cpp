@@ -3122,6 +3122,9 @@ void MainWindow::wirePskReporter()
                 else
                     q.mode = QStringLiteral("FT8");
                 q.freqHz = m_client->isReady() ? m_client->frequencyHz() : 0;
+                // The comment WSJT-X writes, so QRZ / LoTW / other loggers show the same: "FT8 Sent: -15 Rcvd: -02".
+                q.comment = rcvd.isEmpty() ? QStringLiteral("%1 Sent: %2").arg(mode, sent)
+                                           : QStringLiteral("%1 Sent: %2 Rcvd: %3").arg(mode, sent, rcvd);
                 // Asked while the transmission goes on (the dialog does not stop the slot clock).
                 const bool done = m_qso->logExternal(q, prompt, this);
                 m_ft->qsoLogged(done);

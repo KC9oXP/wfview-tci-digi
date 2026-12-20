@@ -644,6 +644,10 @@ bool QsoLogDock::logExternal(Qso q, bool prompt, QWidget *parent)
             q.qth = m_qth->text().trimmed();
         if (q.grid.isEmpty())
             q.grid = m_grid->text().trimmed();
+        // A comment typed in the form is kept, after the program's own ("FT8 Sent: -15 Rcvd: -02").
+        const QString typed = m_comment->text().trimmed();
+        if (!typed.isEmpty() && !q.comment.contains(typed))
+            q.comment = q.comment.isEmpty() ? typed : q.comment + QStringLiteral("  ") + typed;
     }
     if (prompt)
     {
@@ -653,7 +657,8 @@ bool QsoLogDock::logExternal(Qso q, bool prompt, QWidget *parent)
                                       q.freqHz > 0 ? QStringLiteral("%1 MHz").arg(q.freqHz / 1e6, 0, 'f', 3) : QString(),
                                       q.rstSent.isEmpty() ? QStringLiteral("-") : q.rstSent,
                                       q.rstRcvd.isEmpty() ? QStringLiteral("-") : q.rstRcvd,
-                                      q.grid.isEmpty() ? QString() : tr("   Grid %1").arg(q.grid),
+                                      q.grid.isEmpty() ? QString() : tr("   Grid %1").arg(q.grid)
+                                          + (q.comment.isEmpty() ? QString() : QStringLiteral("\n") + q.comment),
                                       q.on.toString(QStringLiteral("HH:mm")),
                                       q.off.toString(QStringLiteral("HH:mm")));
         if (QMessageBox::question(parent ? parent : this, tr("Log QSO"), what, QMessageBox::Yes | QMessageBox::No,
