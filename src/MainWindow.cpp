@@ -38,6 +38,7 @@
 #include "SstvPanel.h"
 #include "FtEngine.h"
 #include "FtPanel.h"
+#include "WsjtxColoursDialog.h"
 #include "WsjtxFiles.h"
 #include "WsprEngine.h"
 #include "WsprNet.h"
@@ -394,6 +395,22 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     connect(m_qso, &QsoLogDock::qsoLogged, m_wsjtx, &WsjtxFiles::qsoLogged);
     m_ft->setWsjtxAllTxt(m_wsjtx->allTxtPath());
     QTimer::singleShot(0, m_wsjtx, &WsjtxFiles::reload);
+    // Once, at the first start: found WSJT-X's files (use them?) or not (choose the folder?).
+    if (!m_settings->value(QStringLiteral("WSJTX/FirstRunDone"), false).toBool())
+        QTimer::singleShot(1500,
+                           this,
+                           [this]()
+                           {
+                               auto *dlg = new WsjtxFirstRunDialog(m_wsjtx, this);
+                               dlg->setAttribute(Qt::WA_DeleteOnClose);
+                               connect(dlg,
+                                       &QDialog::finished,
+                                       this,
+                                       [this]() { m_settings->setValue(QStringLiteral("WSJTX/FirstRunDone"), true); });
+                               dlg->setModal(false); // nothing waits on it; the window stays usable
+                               dlg->show();
+                               dlg->raise();
+                           });
     // The S of an SSTV report is the signal when the picture ended.
     connect(m_sstv,
             &SstvEngine::reportReady,
@@ -738,6 +755,25 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
                        {
                            log(tr("Window built in %1 ms, on screen after %2 ms").arg(built).arg(startClock.elapsed()));
                        });
+    // Stall watch: if the window is held up (nothing should do that), say so in the log, with
+    // what the FT8/FT4 tab was doing, to find the cause.
+    m_stallClock.start();
+    m_stallTimer.setInterval(100);
+    connect(&m_stallTimer,
+            &QTimer::timeout,
+            this,
+            [this]()
+            {
+                const qint64 late = m_stallClock.restart() - 100;
+                if (late < 400 || (m_stallLogged.isValid() && m_stallLogged.elapsed() < 10000))
+                    return;
+                m_stallLogged.start();
+                log(tr("The window was held up for %1 ms (FT8/FT4: %2, %3 s into the period)")
+                        .arg(late)
+                        .arg(m_ft->slotState())
+                        .arg(m_ft->secondsIntoSlot(), 0, 'f', 1));
+            });
+    m_stallTimer.start();
 }
 
 MainWindow::~MainWindow() = default;
@@ -2986,7 +3022,19 @@ void MainWindow::updateGridTracker()
         mode = QString(tab).remove(QLatin1Char('&')).toUpper(); // SSTV, HELL ... (no PSK Reporter name)
     m_gridTracker->setMode(mode);
     m_gridTracker->setTransmitting(anyTransmitting() || m_client->radioTransmitting());
-    m_gridTracker->setRxDf(currentAudioHz());
+    if (m_tabs->currentWidget() == m_ftPanel)
+        m_gridTracker->setFt(m_ft->rxHz(),
+                             m_ft->txHz(),
+                             m_ft->txEnabled(),
+                             m_ft->dxCall(),
+                             m_ft->dxGrid(),
+                             qRound(m_ft->modeInfo().periodSec),
+                             m_ft->transmitting() ? m_ft->lastTxText() : QString());
+    else
+    {
+        m_gridTracker->clearFt();
+        m_gridTracker->setRxDf(currentAudioHz());
+    }
 }
 
 void MainWindow::wirePskReporter()

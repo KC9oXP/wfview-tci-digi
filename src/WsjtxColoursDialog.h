@@ -12,6 +12,7 @@ class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPushButton;
 class QSpinBox;
 class WsjtxFiles;
 
@@ -38,6 +39,29 @@ private:
               *m_byMode = nullptr;
     QSpinBox *m_lotwDays = nullptr;
     QLabel *m_status = nullptr;
+};
+
+// Asked once, at the first start: WSJT-X's files were found (use them? its colours?) or not
+// (pick the folder?). The caller marks it done when it closes.
+class WsjtxFirstRunDialog : public QDialog
+{
+    Q_OBJECT
+
+public:
+    WsjtxFirstRunDialog(WsjtxFiles *files, QWidget *parent = nullptr);
+    // for tests: picks this folder as "Choose folder..." would
+    bool chooseFolder(const QString &dir);
+    void useThem(); // as "Use them"
+    void dontUse(); // as "Don't use them" / "Not now"
+
+private:
+    void refresh();
+
+    WsjtxFiles *m_files;
+    QLabel *m_info = nullptr;
+    QWidget *m_opts = nullptr;
+    QCheckBox *m_useLog = nullptr, *m_writeLog = nullptr, *m_writeAll = nullptr, *m_colours = nullptr;
+    QPushButton *m_use = nullptr, *m_skip = nullptr, *m_choose = nullptr;
 };
 
 // Text colour that reads on this background when the highlight sets none (WSJT-X's colours are light).

@@ -73,6 +73,7 @@ struct FtPass
     double decodeSec = 0.0;
     double missingSec = 0.0;
     bool ok = false;
+    bool skipped = false; // started too late to be of use
     QString error;
 };
 Q_DECLARE_METATYPE(FtPass)
@@ -343,6 +344,12 @@ private:
     void appendAllTxt(const QVector<FtDecode> &decodes);
     void writeAllTxt(const QString &lines);
     QString m_wsjtxAllTxt;
+    // decodes streamed from the decoder, sent on together
+    QVector<FtDecode> m_batch;
+    qint64 m_batchSlot = 0;
+    int m_batchMode = 0;
+    QTimer m_batchTimer;
+    void flushBatch();
     void appendAllTxtTx(const QString &text);
 
     QThread *m_thread = nullptr;

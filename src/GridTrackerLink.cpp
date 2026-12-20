@@ -11,7 +11,6 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QVBoxLayout>
-
 #include <algorithm>
 #include <cmath>
 
@@ -176,6 +175,43 @@ void GridTrackerLink::setRxDf(double audioHz)
     sendStatusSoon();
 }
 
+void GridTrackerLink::setFt(double rxHz,
+                            double txHz,
+                            bool txEnabled,
+                            const QString &dxCall,
+                            const QString &dxGrid,
+                            int periodSec,
+                            const QString &txMessage)
+{
+    auto df = [](double hz) { return hz > 0 && hz < 10000 ? std::uint32_t(std::lround(hz)) : 0u; };
+    wsjtx::StatusInfo n = m_status;
+    n.rxDf = df(rxHz);
+    n.txDf = df(txHz);
+    n.txEnabled = txEnabled;
+    n.dxCall = dxCall.toUpper().toStdString();
+    n.dxGrid = dxGrid.toUpper().toStdString();
+    n.trPeriod = periodSec > 0 ? std::uint32_t(periodSec) : 0xffffffffU;
+    n.txMessage = txMessage.toStdString();
+    if (n.rxDf == m_status.rxDf && n.txDf == m_status.txDf && n.txEnabled == m_status.txEnabled
+        && n.dxCall == m_status.dxCall && n.dxGrid == m_status.dxGrid && n.trPeriod == m_status.trPeriod
+        && n.txMessage == m_status.txMessage)
+        return;
+    m_status = n;
+    sendStatusSoon();
+}
+
+void GridTrackerLink::clearFt()
+{
+    if (!m_status.txEnabled && m_status.dxGrid.empty() && m_status.trPeriod == 0xffffffffU
+        && m_status.txMessage.empty())
+        return;
+    m_status.txEnabled = false;
+    m_status.dxGrid.clear();
+    m_status.trPeriod = 0xffffffffU;
+    m_status.txMessage.clear();
+    sendStatusSoon();
+}
+
 void GridTrackerLink::feedText(
     const QString &tab, const QString &mode, const QString &text, double audioHz, qint64 rfHz, double snr)
 {
@@ -203,8 +239,8 @@ void GridTrackerLink::feedText(
     emit statusChanged();
 }
 
-void GridTrackerLink::wsprSpot(qint64 slotUtcMs, int snr, double dt, qint64 rfHz, int drift, const QString &call,
-                               const QString &grid, int dbm)
+void GridTrackerLink::wsprSpot(
+    qint64 slotUtcMs, int snr, double dt, qint64 rfHz, int drift, const QString &call, const QString &grid, int dbm)
 {
     if (!m_enabled || rfHz <= 0 || call.isEmpty() || call.startsWith(QLatin1Char('<')))
         return;
@@ -268,8 +304,8 @@ void GridTrackerLink::sendHeartbeat()
 
 void GridTrackerLink::send(const std::vector<std::uint8_t> &bytes)
 {
-    const qint64 n = m_socket.writeDatagram(
-        reinterpret_cast<const char *>(bytes.data()), qint64(bytes.size()), m_host, m_port);
+    const qint64 n
+        = m_socket.writeDatagram(reinterpret_cast<const char *>(bytes.data()), qint64(bytes.size()), m_host, m_port);
     if (n < 0 && !m_errorShown)
     {
         m_errorShown = true; // once until settings change

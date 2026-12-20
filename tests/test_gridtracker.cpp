@@ -134,6 +134,39 @@ int main()
         CHECK(r.done());
     }
 
+    std::printf("status, FT8 (separate Tx offset: GridTracker's red Tx line)\n");
+    {
+        wsjtx::StatusInfo s;
+        s.dialHz = 14074000;
+        s.mode = "FT8";
+        s.dxCall = "W1AW";
+        s.transmitting = true;
+        s.rxDf = 1234;
+        s.txDf = 1800;
+        s.deCall = "KC9OXP";
+        s.deGrid = "EN71ar";
+        s.txEnabled = true;
+        s.dxGrid = "FN31";
+        s.trPeriod = 15;
+        s.txMessage = "W1AW KC9OXP EN71";
+        const auto b = wsjtx::status("wfview-tci-digi", s);
+        Reader r{b};
+        CHECK(r.u32() == wsjtx::kMagic && r.u32() == 2 && r.u32() == wsjtx::Status);
+        CHECK(r.utf8() == "wfview-tci-digi");
+        CHECK(r.un(8) == 14074000);
+        CHECK(r.utf8() == "FT8" && r.utf8() == "W1AW" && r.utf8().empty() && r.utf8() == "FT8");
+        CHECK(r.boolean()); // Tx enabled
+        CHECK(r.boolean()); // transmitting
+        CHECK(!r.boolean()); // decoding
+        CHECK(r.u32() == 1234); // Rx DF
+        CHECK(r.u32() == 1800); // Tx DF
+        CHECK(r.utf8() == "KC9OXP" && r.utf8() == "EN71ar" && r.utf8() == "FN31");
+        CHECK(!r.boolean() && r.utf8().empty() && !r.boolean() && r.un(1) == 0);
+        CHECK(r.u32() == 0xffffffffU && r.u32() == 15);
+        CHECK(r.utf8() == "wfview TCI Digi" && r.utf8() == "W1AW KC9OXP EN71");
+        CHECK(r.done());
+    }
+
     std::printf("decode\n");
     {
         wsjtx::DecodeInfo d;

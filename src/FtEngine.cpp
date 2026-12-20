@@ -1,5 +1,7 @@
 #include "FtEngine.h"
 
+#include "AsyncAppend.h"
+
 #include "AppPaths.h"
 #include "FtxLibrary.h"
 #include "RadioModes.h"
@@ -122,6 +124,8 @@ void FtWorker::loadLibrary()
     QElapsedTimer t;
     t.start();
     const bool ok = FtxLibrary::instance().load() && FtxLibrary::txInstance().load();
+    if (ok && FtxLibrary::instance().setLive)
+        FtxLibrary::instance().setLive(1); // WSJT-X's own time limits for the early passes
     emit libraryLoaded(ok, int(t.elapsed()));
 }
 
@@ -148,6 +152,15 @@ void FtWorker::decode(FtJob job)
     {
         // The audio for this pass has not all arrived yet: try again shortly.
         QTimer::singleShot(40, this, [this, job]() { decode(job); });
+        return;
+    }
+    // The early FT8 pass is only worth it while there is time before the next one (WSJT-X
+    // stops it at 13.4 s); a late one would only hold up the final pass.
+    if (!ft4 && job.nzhsym == 41 && now > double(job.slotMs) + 13200.0)
+    {
+        p.ok = true;
+        p.skipped = true;
+        emit passDone(p);
         return;
     }
     if (m_t0.empty() || m_ring.empty())
@@ -290,6 +303,9 @@ FtEngine::FtEngine(QObject *parent)
                 if (myCall().toStdString() != m_qso.myCall())
                     regenerate();
             });
+    m_batchTimer.setSingleShot(true);
+    m_batchTimer.setInterval(150);
+    connect(&m_batchTimer, &QTimer::timeout, this, &FtEngine::flushBatch);
     m_tick.setInterval(50);
     connect(&m_tick, &QTimer::timeout, this, &FtEngine::tick);
     m_tick.start();
@@ -1071,13 +1087,16 @@ void FtEngine::onPassDone(FtPass p)
         return;
     }
     QSet<QString> &seen = m_seen[p.slotMs];
-    QVector<FtDecode> fresh;
+    if (!m_batch.isEmpty() && (m_batchSlot != p.slotMs || m_batchMode != p.mode))
+        flushBatch();
+    m_batchSlot = p.slotMs;
+    m_batchMode = p.mode;
     for (const FtDecode &d : p.decodes)
     {
         if (seen.contains(d.msg))
             continue;
         seen.insert(d.msg);
-        fresh.push_back(d);
+        m_batch.push_back(d);
         if (std::fabs(d.dt) < 3.0)
         {
             m_recentDt.push_back(d.dt);
@@ -1085,7 +1104,6 @@ void FtEngine::onPassDone(FtPass p)
                 m_recentDt.pop_front();
         }
     }
-    appendAllTxt(fresh); // one file write per pass (each open can be slow with a virus scanner)
     if (p.final)
     {
         m_lastPassInfo
@@ -1094,8 +1112,25 @@ void FtEngine::onPassDone(FtPass p)
             m_lastPassInfo += tr(", %1 s of audio missing").arg(p.missingSec, 0, 'f', 1);
         emit slotChanged();
     }
-    if (fresh.isEmpty())
+    // Decodes stream in one by one; they go out together a moment later (one table update,
+    // one file write), and at once at the end of a pass.
+    if (p.final)
+        flushBatch();
+    else if (!m_batch.isEmpty() && !m_batchTimer.isActive())
+        m_batchTimer.start();
+}
+
+void FtEngine::flushBatch()
+{
+    m_batchTimer.stop();
+    if (m_batch.isEmpty())
         return;
+    const QVector<FtDecode> fresh = m_batch;
+    m_batch.clear();
+    FtPass p;
+    p.slotMs = m_batchSlot;
+    p.mode = m_batchMode;
+    appendAllTxt(fresh);
     emit decoded(p.slotMs, p.mode, fresh);
 
     // Auto answer: Enable Tx is off and someone calls us -> answer as a double-click would.
@@ -1167,15 +1202,15 @@ void FtEngine::writeAllTxt(const QString &lines)
 {
     if (lines.isEmpty())
         return;
-    QStringList paths{allTxtPath()};
+    QString text = lines;
+#ifdef Q_OS_WIN
+    text.replace(QLatin1Char('\n'), QStringLiteral("\r\n")); // as WSJT-X writes it there
+#endif
+    const QByteArray bytes = text.toUtf8();
+    // On a background thread: a big ALL.TXT and a virus scanner must not hold up the window.
+    AsyncAppend::append(allTxtPath(), bytes);
     if (!m_wsjtxAllTxt.isEmpty())
-        paths << m_wsjtxAllTxt;
-    for (const QString &path : paths)
-    {
-        QFile f(path);
-        if (f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text))
-            f.write(lines.toUtf8());
-    }
+        AsyncAppend::append(m_wsjtxAllTxt, bytes);
 }
 
 void FtEngine::setWsjtxAllTxt(const QString &path)

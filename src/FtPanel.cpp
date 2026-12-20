@@ -765,18 +765,6 @@ void FtPanel::syncSlot()
     }
 }
 
-bool FtPanel::atEnd(QTableWidget *t)
-{
-    QScrollBar *s = t->verticalScrollBar();
-    return !s || s->value() >= s->maximum() - 2;
-}
-
-void FtPanel::scrollIfAtEnd(QTableWidget *t, bool wasAtEnd)
-{
-    if (wasAtEnd)
-        t->scrollToBottom();
-}
-
 void FtPanel::addRow(QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, int kind,
                      const QColor &fg)
 {
@@ -876,7 +864,6 @@ void FtPanel::addSeparator(QTableWidget *t, qint64 slotMs, int mode)
 
 void FtPanel::addDecodes(qint64 slotMs, int mode, const QVector<FtDecode> &decodes)
 {
-    const bool bandEnd = atEnd(m_band), rxEnd = atEnd(m_rx);
     if (slotMs != m_lastBandSlot)
     {
         addSeparator(m_band, slotMs, mode);
@@ -934,13 +921,13 @@ void FtPanel::addDecodes(qint64 slotMs, int mode, const QVector<FtDecode> &decod
             addRow(m_rx, cells, bg, data, kind, fg);
         }
     }
-    scrollIfAtEnd(m_band, bandEnd);
-    scrollIfAtEnd(m_rx, rxEnd);
+    // New decodes always bring both lists back to the newest line, as in WSJT-X.
+    m_band->scrollToBottom();
+    m_rx->scrollToBottom();
 }
 
 void FtPanel::addTx(qint64 slotMs, double hz, const QString &text)
 {
-    const bool rxEnd = atEnd(m_rx);
     QColor txBg = kTxColour, txFg;
     if (m_wsjtx)
     {
@@ -958,7 +945,7 @@ void FtPanel::addTx(qint64 slotMs, double hz, const QString &text)
            QVariant(),
            kOurTx,
            txFg);
-    scrollIfAtEnd(m_rx, rxEnd);
+    m_rx->scrollToBottom();
 }
 
 void FtPanel::rowActivated(QTableWidget *table, int row)

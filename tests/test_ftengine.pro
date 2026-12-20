@@ -14,5 +14,5 @@ win32 {
 INCLUDEPATH += $$PWD $$PWD/../src $$PWD/../engine
 HEADERS += ../src/FtEngine.h ../src/ModemEngine.h ../src/FtxLibrary.h ../src/AppPaths.h \
     ../engine/ftxqso.h ../engine/fttxsource.h ../engine/modemtxsource.h ../engine/audioresampler.h
-SOURCES += test_ftengine.cpp ../src/FtEngine.cpp ../src/ModemEngine.cpp ../src/FtxLibrary.cpp ../src/AppPaths.cpp \
+SOURCES += test_ftengine.cpp ../src/FtEngine.cpp ../src/AsyncAppend.cpp ../src/ModemEngine.cpp ../src/FtxLibrary.cpp ../src/AppPaths.cpp \
     ../engine/modemtxsource.cpp ../engine/pskcore.cpp ../engine/cwtxcore.cpp ../engine/hellcore.cpp

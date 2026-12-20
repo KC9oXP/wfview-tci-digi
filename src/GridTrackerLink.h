@@ -14,8 +14,8 @@
 
 #include <QHostAddress>
 #include <QObject>
-#include <QTimer>
 #include <QStringList>
+#include <QTimer>
 #include <QUdpSocket>
 
 class QSettings;
@@ -56,13 +56,30 @@ public:
     void setMyGrid(const QString &grid);
     void setTransmitting(bool on);
     void setRxDf(double audioHz);
+    // FT8 / FT4: separate Rx and Tx audio offsets (GridTracker draws the Tx line), Enable Tx,
+    // the DX station, the period and the message being sent. Other tabs: clearFt().
+    void setFt(double rxHz,
+               double txHz,
+               bool txEnabled,
+               const QString &dxCall,
+               const QString &dxGrid,
+               int periodSec,
+               const QString &txMessage);
+    void clearFt();
 
     // Received decoded text from a tab; audioHz is where the signal is in the passband,
     // rfHz the RF frequency, snr the measured SNR in dB (NaN if not known).
-    void feedText(const QString &tab, const QString &mode, const QString &text, double audioHz, qint64 rfHz, double snr);
+    void feedText(
+        const QString &tab, const QString &mode, const QString &text, double audioHz, qint64 rfHz, double snr);
     // A WSPR spot (sent as WSJT-X's WSPRDecode). slotUtcMs: start of the 2-minute slot.
-    void wsprSpot(qint64 slotUtcMs, int snr, double dt, qint64 rfHz, int drift, const QString &call,
-                  const QString &grid, int dbm);
+    void wsprSpot(qint64 slotUtcMs,
+                  int snr,
+                  double dt,
+                  qint64 rfHz,
+                  int drift,
+                  const QString &call,
+                  const QString &grid,
+                  int dbm);
     // An FT8 / FT4 decode, sent exactly as WSJT-X sends it (mode "~" FT8, "+" FT4).
     void ftDecode(qint64 slotUtcMs, int snr, double dt, double audioHz, bool ft4, const QString &message);
 
@@ -87,7 +104,7 @@ private:
 
     QSettings *m_settings;
     bool m_enabled = false;
-    QHostAddress m_host{QHostAddress::LocalHost};
+    QHostAddress m_host {QHostAddress::LocalHost};
     quint16 m_port = 2237;
     QUdpSocket m_socket;
     QTimer m_beat; // 15 s heartbeat + status

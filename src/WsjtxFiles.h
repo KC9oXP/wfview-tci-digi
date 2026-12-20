@@ -10,6 +10,7 @@
 // The files are re-read in the background when WSJT-X changes them.
 
 #include "QsoLog.h"
+#include "gridstate.h"
 #include "workedb4.h"
 
 #include <QFileSystemWatcher>
@@ -81,7 +82,7 @@ public:
     {
         std::vector<wb::Highlight> types;
         wb::Colours colours;
-        QString append; // country / continent / zone after a CQ
+        QString append; // country (with the state / province from the grid) / continent / zone after a CQ
     };
     // For a decoded message: CQ / QRZ get worked-before types, a message with myCall gets MyCall.
     Info classify(
@@ -110,6 +111,7 @@ private:
         cty::Database db;
         wb::Book book;
         wb::LotwUsers lotw;
+        gs::Table states;
         QString ctyFrom, ctyVersion;
         int wsjtxQsos = 0, ownQsos = 0, lotwUsers = 0;
         QString error;

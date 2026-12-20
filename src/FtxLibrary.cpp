@@ -92,6 +92,7 @@ bool FtxLibrary::loadFile(const QString &p)
     encode = reinterpret_cast<decltype(encode)>(lib->resolve("ftx_encode"));
     wave = reinterpret_cast<decltype(wave)>(lib->resolve("ftx_wave"));
     setCalls = reinterpret_cast<decltype(setCalls)>(lib->resolve("ftx_set_calls"));
+    setLive = reinterpret_cast<decltype(setLive)>(lib->resolve("ftx_set_live"));
     if (!ft8Decode || !ft4Decode || !encode || !wave || !setCalls)
     {
         m_error = QCoreApplication::translate("FtxLibrary", "%1 is not the FT8/FT4 library of this version.").arg(p);
@@ -100,6 +101,7 @@ bool FtxLibrary::loadFile(const QString &p)
         encode = nullptr;
         wave = nullptr;
         setCalls = nullptr;
+        setLive = nullptr;
         lib->unload();
         delete lib;
         return false;

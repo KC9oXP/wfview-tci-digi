@@ -258,3 +258,137 @@ void WsjtxColoursDialog::apply()
                         m_byMode->isChecked(),
                         m_lotwDays->value());
 }
+
+// ---------------------------------------------------------------------------
+// First start
+// ---------------------------------------------------------------------------
+
+WsjtxFirstRunDialog::WsjtxFirstRunDialog(WsjtxFiles *files, QWidget *parent)
+    : QDialog(parent)
+    , m_files(files)
+{
+    setWindowTitle(tr("WSJT-X"));
+    setObjectName(QStringLiteral("wsjtxFirstRun"));
+    auto *v = new QVBoxLayout(this);
+    m_info = new QLabel();
+    m_info->setObjectName(QStringLiteral("wfInfo"));
+    m_info->setWordWrap(true);
+    m_info->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_info->setMinimumWidth(460);
+    v->addWidget(m_info);
+    m_opts = new QWidget();
+    auto *o = new QVBoxLayout(m_opts);
+    o->setContentsMargins(16, 0, 0, 0);
+    m_useLog = new QCheckBox(tr("Use its log for worked before (new DXCC, grid, call, zone ... in the decodes)"));
+    m_writeLog = new QCheckBox(tr("Add FT8 / FT4 QSOs made here to its log (wsjtx_log.adi, wsjtx.log)"));
+    m_writeAll = new QCheckBox(tr("Write decodes and transmissions to its ALL.TXT"));
+    m_colours = new QCheckBox(tr("Use the decode colours set in WSJT-X"));
+    m_useLog->setObjectName(QStringLiteral("wfUseLog"));
+    m_writeLog->setObjectName(QStringLiteral("wfWriteLog"));
+    m_writeAll->setObjectName(QStringLiteral("wfWriteAll"));
+    m_colours->setObjectName(QStringLiteral("wfColours"));
+    for (QCheckBox *c : {m_useLog, m_writeLog, m_writeAll, m_colours})
+    {
+        c->setChecked(true);
+        o->addWidget(c);
+    }
+    v->addWidget(m_opts);
+    auto *hint = new QLabel(tr("All of this can be changed later on the FT8/FT4 tab, Colors..."));
+    hint->setWordWrap(true);
+    v->addWidget(hint);
+    auto *h = new QHBoxLayout();
+    m_choose = new QPushButton(tr("Choose folder..."));
+    m_choose->setObjectName(QStringLiteral("wfChoose"));
+    h->addWidget(m_choose);
+    h->addStretch();
+    m_skip = new QPushButton();
+    m_skip->setObjectName(QStringLiteral("wfSkip"));
+    m_use = new QPushButton(tr("Use them"));
+    m_use->setObjectName(QStringLiteral("wfUse"));
+    m_use->setDefault(true);
+    h->addWidget(m_skip);
+    h->addWidget(m_use);
+    v->addLayout(h);
+
+    connect(m_use, &QPushButton::clicked, this, &WsjtxFirstRunDialog::useThem);
+    connect(m_skip, &QPushButton::clicked, this, &WsjtxFirstRunDialog::dontUse);
+    connect(m_choose,
+            &QPushButton::clicked,
+            this,
+            [this]()
+            {
+                const QString d = QFileDialog::getExistingDirectory(this, tr("WSJT-X log folder"), m_files->dir());
+                if (!d.isEmpty() && !chooseFolder(d))
+                    QMessageBox::information(this,
+                                             windowTitle(),
+                                             tr("There is no wsjtx_log.adi, wsjtx.log or ALL.TXT in %1.\n\n"
+                                                "In WSJT-X, File > Open log directory shows the right folder.")
+                                                 .arg(QDir::toNativeSeparators(d)));
+            });
+    connect(m_files, &WsjtxFiles::changed, this, &WsjtxFirstRunDialog::refresh);
+    refresh();
+}
+
+void WsjtxFirstRunDialog::refresh()
+{
+    const bool found = m_files->found();
+    const QString dir = QDir::toNativeSeparators(m_files->dir());
+    if (found)
+    {
+        m_info->setText(tr("<b>WSJT-X's files were found</b> in %1.<br>%2<br><br>Use them here, so the "
+                           "stations, bands and countries you worked there keep showing, and what you work "
+                           "here goes into WSJT-X's log as WSJT-X writes it?")
+                            .arg(dir.toHtmlEscaped(), m_files->status().toHtmlEscaped()));
+        const QString ini = m_files->iniPath();
+        m_colours->setEnabled(!ini.isEmpty());
+        m_colours->setToolTip(ini.isEmpty() ? tr("WSJT-X.ini was not found.") : QDir::toNativeSeparators(ini));
+        if (ini.isEmpty())
+            m_colours->setChecked(false);
+        m_skip->setText(tr("Don't use them"));
+    }
+    else
+        m_info->setText(tr("<b>WSJT-X's files were not found</b> (looked in %1).<br><br>If you use WSJT-X and "
+                           "it keeps its log somewhere else, choose that folder (in WSJT-X: File &gt; Open log "
+                           "directory), so the stations, bands and countries you worked there show here too.")
+                            .arg(dir.toHtmlEscaped()));
+    m_opts->setVisible(found);
+    m_use->setVisible(found);
+    if (!found)
+        m_skip->setText(tr("Not now"));
+    adjustSize();
+}
+
+bool WsjtxFirstRunDialog::chooseFolder(const QString &dir)
+{
+    const QDir d(dir);
+    if (!d.exists(QStringLiteral("wsjtx_log.adi")) && !d.exists(QStringLiteral("wsjtx.log"))
+        && !d.exists(QStringLiteral("ALL.TXT")))
+        return false;
+    m_files->setDir(QDir::fromNativeSeparators(dir));
+    refresh();
+    return true;
+}
+
+void WsjtxFirstRunDialog::useThem()
+{
+    if (m_colours->isEnabled() && m_colours->isChecked())
+    {
+        QString why;
+        if (!m_files->importFromWsjtx(&why))
+            QMessageBox::information(this, windowTitle(), why);
+    }
+    m_files->setOptions(m_useLog->isChecked(),
+                        m_writeLog->isChecked(),
+                        m_writeAll->isChecked(),
+                        m_files->useOwnLog(),
+                        m_files->byMode(),
+                        m_files->lotwDays());
+    accept();
+}
+
+void WsjtxFirstRunDialog::dontUse()
+{
+    if (m_files->found())
+        m_files->setOptions(false, false, false, m_files->useOwnLog(), m_files->byMode(), m_files->lotwDays());
+    reject();
+}

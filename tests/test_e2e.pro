@@ -83,6 +83,7 @@ HEADERS += \
     ../src/WsjtxColoursDialog.h \
     ../engine/ctydat.h \
     ../engine/workedb4.h \
+    ../engine/gridstate.h \
     ../engine/ftxqso.h \
     ../engine/fttxsource.h \
     ../src/WsprEngine.h \
@@ -162,6 +163,7 @@ SOURCES += \
     ../src/CallLookup.cpp \
     ../src/FtxLibrary.cpp \
     ../src/FtEngine.cpp \
+    ../src/AsyncAppend.cpp \
     ../src/FtPanel.cpp \
     ../src/WsjtxFiles.cpp \
     ../src/WsjtxColoursDialog.cpp \

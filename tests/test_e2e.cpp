@@ -40,6 +40,7 @@
 #include "FtPanel.h"
 #include "WsjtxColoursDialog.h"
 #include "WsjtxFiles.h"
+#include "AsyncAppend.h"
 #include "FtxLibrary.h"
 #include "WaterfallWidget.h"
 #include "TxTools.h"
@@ -2850,6 +2851,72 @@ static void runFtPanel()
     }
 }
 
+// How long the tab takes to show decodes on a full Band Activity (the GUI must not stall).
+static void runFtBusyBand()
+{
+    std::printf("\n=== 0.9.25: busy band: decodes into a full Band Activity ===\n");
+    QTemporaryDir tmp;
+    QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("Station/MyCall"), QStringLiteral("KC9OXP"));
+    FtEngine ft;
+    ft.loadSettings(&settings);
+    ft.setRadio(14074000, QStringLiteral("USB"), false);
+    FtPanel panel(&ft, &settings);
+    panel.resize(1200, 800);
+    panel.show();
+    auto *filter = panel.findChild<QComboBox *>(QStringLiteral("ftFilter"));
+    const char *calls[] = {"W1AW", "K7XYZ", "JA1ABC", "VK3GG", "G4ABC", "DL1XX", "N0ABC", "PY2AA", "ZL1AB", "EA5XX"};
+    auto batch = [&](qint64 slot, int n)
+    {
+        QVector<FtDecode> v;
+        for (int i = 0; i < n; ++i)
+        {
+            FtDecode d;
+            d.slotMs = slot;
+            d.snr = -10 + i % 20;
+            d.freq = 300 + i * 60;
+            d.msg = (i % 3 == 0) ? QStringLiteral("CQ %1 FN31").arg(QLatin1String(calls[i % 10]))
+                                 : QStringLiteral("%1 %2 -12").arg(QLatin1String(calls[i % 10]),
+                                                                  QLatin1String(calls[(i + 3) % 10]));
+            d.msg += QString(); // distinct per batch is not needed by the panel
+            v.push_back(d);
+        }
+        return v;
+    };
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        if (filter)
+            filter->setCurrentIndex(pass == 0 ? 0 : 1); // All, then CQ only
+        QElapsedTimer t;
+        t.start();
+        qint64 slot = 1700000000000LL;
+        for (int k = 0; k < 80; ++k) // 80 periods of 40 decodes: past the row limit
+        {
+            slot += 15000;
+            emit ft.decoded(slot, 0, batch(slot, 40));
+        }
+        QCoreApplication::processEvents();
+        const qint64 fill = t.elapsed();
+        // Now the measure: one period's decodes arriving one by one (as the decoder streams them).
+        slot += 15000;
+        QVector<FtDecode> b = batch(slot, 40);
+        t.restart();
+        qint64 worst = 0;
+        for (const FtDecode &d : b)
+        {
+            QElapsedTimer one;
+            one.start();
+            emit ft.decoded(slot, 0, QVector<FtDecode>{d});
+            QCoreApplication::processEvents();
+            worst = std::max(worst, one.elapsed());
+        }
+        std::printf("  filter %s: fill %lld ms, 40 streamed decodes %lld ms (worst %lld ms), rows %d\n",
+                    pass == 0 ? "All" : "CQ only", (long long)fill, (long long)t.elapsed(), (long long)worst,
+                    panel.bandActivityRows());
+        CHECK(worst < 100);
+    }
+}
+
 static void runWsjtxFiles()
 {
     std::printf("\n=== 0.9.25: WSJT-X files, worked before, colours, auto answer ===\n");
@@ -2873,10 +2940,36 @@ MyCall=KC9OXP
     QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
     settings.setValue(QStringLiteral("Station/MyCall"), QStringLiteral("KC9OXP"));
     settings.setValue(QStringLiteral("WSJTX/Dir"), wdir);
+    // First start, WSJT-X not where it was looked for: the question offers to choose the folder.
+    {
+        const QString empty = tmp.filePath(QStringLiteral("nothing"));
+        QDir().mkpath(empty);
+        QSettings s2(tmp.filePath(QStringLiteral("s2.ini")), QSettings::IniFormat);
+        s2.setValue(QStringLiteral("WSJTX/Dir"), empty);
+        WsjtxFiles f2(&s2);
+        WsjtxFirstRunDialog dlg(&f2);
+        auto *use = dlg.findChild<QPushButton *>(QStringLiteral("wfUse"));
+        auto *skip = dlg.findChild<QPushButton *>(QStringLiteral("wfSkip"));
+        auto *info = dlg.findChild<QLabel *>(QStringLiteral("wfInfo"));
+        CHECK(use && skip && info && use->isHidden() && skip->text() == QStringLiteral("Not now"));
+        CHECK(info && info->text().contains(QStringLiteral("not found")));
+        CHECK(!dlg.chooseFolder(empty)); // no WSJT-X files there
+        CHECK(dlg.chooseFolder(wdir));
+        CHECK(f2.found() && use && !use->isHidden() && info->text().contains(QStringLiteral("were found")));
+    }
     WsjtxFiles files(&settings);
-    // First run: the colours come from WSJT-X.ini (there CQ is first, New DXCC off).
+    // Nothing taken from WSJT-X until the first-start question is answered.
+    CHECK(!files.colours().empty() && files.colours()[0].type == wb::MyCall);
+    {
+        WsjtxFirstRunDialog dlg(&files);
+        auto *colours = dlg.findChild<QCheckBox *>(QStringLiteral("wfColours"));
+        auto *use = dlg.findChild<QPushButton *>(QStringLiteral("wfUse"));
+        CHECK(colours && colours->isEnabled() && colours->isChecked() && use && !use->isHidden());
+        dlg.useThem();
+    }
+    // The colours came from WSJT-X.ini (there CQ is first, New DXCC off), with Highlight by mode.
     CHECK(!files.colours().empty() && files.colours()[0].type == wb::CQ);
-    CHECK(files.byMode());
+    CHECK(files.byMode() && files.useLog() && files.writeLog() && files.writeAllTxt());
     files.setOptions(true, true, true, false, false, 365); // not by mode, not this app's own log
     files.reload();
     CHECK(waitFor([&] { return !files.loading() && files.status().contains(QStringLiteral("1 QSO")); }, 10000));
@@ -2885,10 +2978,10 @@ MyCall=KC9OXP
     CHECK(files.allTxtPath() == QDir(wdir).filePath(QStringLiteral("ALL.TXT")));
     WsjtxFiles::Info w = files.classify(QStringLiteral("W1AW"), QStringLiteral("FN31"), true, false, 14074000,
                                         QStringLiteral("FT8"));
-    CHECK(w.colours.top == wb::CQ && w.append == QStringLiteral("U.S.A."));
+    CHECK(w.colours.top == wb::CQ && w.append == QStringLiteral("CT, U.S.A."));
     w = files.classify(QStringLiteral("VK3GG"), QStringLiteral("QF22"), true, false, 14074000, QStringLiteral("FT8"));
     // That list puts CQ first, so it wins over New Continent: WSJT-X's priority order.
-    CHECK(w.colours.top == wb::CQ && w.append == QStringLiteral("Australia"));
+    CHECK(w.colours.top == wb::CQ && w.append == QStringLiteral("VIC, Australia"));
     CHECK(std::find(w.types.begin(), w.types.end(), wb::Continent) != w.types.end());
     // Back to WSJT-X's defaults (New DXCC on) for the panel check.
     files.setColours(wb::defaults());
@@ -2930,7 +3023,7 @@ MyCall=KC9OXP
     auto textOf = [&](int row) { return band->item(row, 4) ? band->item(row, 4)->text() : QString(); };
     for (int r = 1; r <= 4; ++r)
         std::printf("  #%06x %s\n", bgOf(r), qPrintable(textOf(r)));
-    CHECK(bgOf(1) == 0x66ff66u && textOf(1).endsWith(QStringLiteral("U.S.A."))); // worked: plain CQ
+    CHECK(bgOf(1) == 0x66ff66u && textOf(1).endsWith(QStringLiteral("CT, U.S.A."))); // worked: plain CQ, state from the grid
     CHECK(bgOf(2) == 0xff0063u && textOf(2).endsWith(QStringLiteral(" OC"))); // new continent
     CHECK(bgOf(3) == 0xff0063u && textOf(3).endsWith(QStringLiteral(" AS")));
     CHECK(bgOf(4) == 0xff6666u); // my call
@@ -2956,6 +3049,7 @@ MyCall=KC9OXP
     q4.submode = QStringLiteral("FT4");
     q4.freqHz = 14080000 + 1200;
     files.qsoLogged(q4);
+    AsyncAppend::flush();
     QFile adi(QDir(wdir).filePath(QStringLiteral("wsjtx_log.adi")));
     adi.open(QIODevice::ReadOnly);
     const QString text = QString::fromUtf8(adi.readAll());
@@ -3024,6 +3118,7 @@ int main(int argc, char *argv[])
     runHellColours();
     runFtPanel();
     runWsjtxFiles();
+    runFtBusyBand();
     runSstvRedecode();
     runWwv();
     runMemories();

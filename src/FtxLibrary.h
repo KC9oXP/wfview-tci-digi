@@ -72,6 +72,8 @@ public:
     int (*wave)(int, const int *, float, float, float *, int) = nullptr;
     // ftx_set_calls(mycall, hiscall): for hashed (compound) calls
     void (*setCalls)(const char *, const char *) = nullptr;
+    // ftx_set_live(1): WSJT-X's time limits for the early FT8 passes (optional: older libraries lack it)
+    void (*setLive)(int) = nullptr;
 
 private:
     explicit FtxLibrary(const QString &base)

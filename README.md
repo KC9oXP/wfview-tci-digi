@@ -395,6 +395,11 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   or RR73 you send logs the QSO and turns *Enable Tx* off (that transmission still goes out); 73
   received after your RR73 does the same. While you call a station (Tx1), if it starts working
   someone else near your Tx frequency, Tx is halted so as not to QRM them.
+- **Decoding** runs on its own thread with WSJT-X's own timing: the early pass (at 11.8 s) stops
+  at 13.4 s as in WSJT-X, signals it found are subtracted rather than decoded again, and the final
+  pass only reports new ones. New decodes always scroll the lists to the newest line. File writes
+  (ALL.TXT) happen in the background. If the window is ever held up, the log says so and what the
+  tab was doing.
 - *Enable Tx* transmits the next message in your periods. Turned on (or a station double-clicked)
   during your own period, it starts at once, as WSJT-X does, up to 3/4 of the way through the
   period (the start of the message is cut off, so the sooner the better). *Halt Tx* stops at once.
@@ -418,17 +423,22 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   read again when WSJT-X adds to it; your FT8/FT4 QSOs are added to `wsjtx_log.adi` and
   `wsjtx.log` exactly as WSJT-X writes them, and decodes / transmissions to its `ALL.TXT`, so
   WSJT-X, JTAlert and the rest keep seeing everything. Each can be turned off.
+- **First start:** if WSJT-X's files are found, you are asked once whether to use them (worked
+  before, adding QSOs to its log, ALL.TXT, its decode colours); if not, whether to choose the folder.
 - **Decode colours as in WSJT-X:** CQ lines are marked New DXCC, New DXCC on Band, New Grid,
   New Call, New Continent, New CQ / ITU Zone (overall and on the band), LoTW user, and lines with
   your call and your own transmissions, with the country (or the continent / zone that is new)
-  after the message. *Colors...* has WSJT-X's list: tick what you want, change the order (the
+  after the message - for the US, Canada and Australia with the state / province the CQ's grid is
+  in ("IN, U.S.A."; from Natural Earth boundaries, the area covering most of the grid square).
+  *Colors...* has WSJT-X's list: tick what you want, change the order (the
   top one that applies wins), the background and text colours. The first time, your colours,
   *Highlight by mode* and LoTW days are taken from `WSJT-X.ini`; *Import from WSJT-X* and
   *WSJT-X defaults* do it again. Countries come from AD1C's `cty.dat` (WSJT-X's updated copy when
   it has one, else the one built in); LoTW users from WSJT-X's `lotw-user-activity.csv`.
 - **Spotting:** every decoded sender to PSK Reporter (when it is on), and every decode to
   GridTracker as WSJT-X's own decode message (when the link is on), so GridTracker shows FT8/FT4
-  traffic exactly as it does from WSJT-X. Decodes and transmissions are also written to
+  traffic exactly as it does from WSJT-X; GridTracker also gets the Rx and Tx audio frequencies
+  (its red Tx line), Enable Tx, the DX call and grid and the message being sent. Decodes and transmissions are also written to
   `ft-all.txt` in the logs folder (in WSJT-X's ALL.TXT layout).
 - Presets: the FT8 and FT4 dials for 160-6 m (USB; the radio must be in its USB data mode).
 - Not yet: Fox/Hound, the contest exchanges (ARRL Digi, Field Day, RTTY Roundup, EU VHF),
@@ -1046,4 +1056,5 @@ Boost-free CRC added - see `engine/wsjtx/README.md`. The FT8/FT4 QSO sequencing 
 WSJT-X's `MainWindow::processMessage`; worked before and the decode highlighting follow WSJT-X's
 `WorkedBefore`, `AD1CCty`, `DecodeHighlightingModel` and `DisplayText`. `resources/cty.dat` is
 AD1C's country file (country-files.com, free to use and pass on; see
-`resources/cty.dat_copyright.txt`).
+`resources/cty.dat_copyright.txt`). `resources/gridstate.txt` is made from Natural Earth's
+1:50m admin-1 boundaries (public domain) by `tools/make-gridstate.py`.

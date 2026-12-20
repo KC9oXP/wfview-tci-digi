@@ -32,9 +32,17 @@ module ftx_capi
   end type capi_ft4
 
   type(capi_ft8), save :: g8
+  ! Live: WSJT-X's wall-clock bail-outs (pass 41 stops at 13.4 s, the subtraction at 14.3 s), as
+  ! WSJT-X itself runs. Off: no bail-outs, as jt9 -d decodes a file.
+  logical, save :: live_mode = .false.
   type(capi_ft4), save :: g4
 
 contains
+
+  subroutine ftx_set_live(n) bind(C,name="ftx_set_live")
+    integer(c_int), value :: n
+    live_mode = (n.ne.0)
+  end subroutine ftx_set_live
 
   subroutine fwd(cb,user,snr,dt,freq,decoded,nap,qual)
     type(c_funptr), intent(in) :: cb
@@ -125,7 +133,7 @@ contains
     apcq=(lapcqonly.ne.0)
     again=.false.
     ltry_a8=.false.
-    ldisk=.true.          ! no wall-clock bail-outs; the caller times the passes
+    ldisk=.not.live_mode  ! live: WSJT-X's own time limits for the early passes
     call g8%decode(cb8,w,int(nqsoprogress),int(nfqso),int(nftx),newdat,   &
          int(nutc),int(nfa),int(nfb),int(nzhsym),int(ndepth),0.0,         &
          int(ncontest),again,ap,ltry_a8,apcq,0,my12,his12,grid6,ldisk)

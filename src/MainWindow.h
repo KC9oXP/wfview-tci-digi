@@ -226,6 +226,8 @@ private:
     double m_snr = std::nan(""); // smoothed SNR of the signal being decoded
     double m_snrHz = 0.0; // audio frequency it was measured at
     QElapsedTimer m_snrAge;
+    QTimer m_stallTimer;
+    QElapsedTimer m_stallClock, m_stallLogged;
     QLabel *m_snrLabel = nullptr; // live SNR of the signal on the tab in use
     QTimer m_snrShow;
     InputLevelMeter *m_inLevel = nullptr; // RX input dBFS, top bar, same for every tab

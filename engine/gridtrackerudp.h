@@ -94,6 +94,12 @@ struct StatusInfo
     std::uint32_t txDf = 0;
     std::string deCall;
     std::string deGrid;
+    // FT8 / FT4 (WSJT-X's own fields; GridTracker draws the Tx offset from txDf)
+    bool txEnabled = false;
+    std::string dxGrid;
+    std::string subMode;
+    std::uint32_t trPeriod = 0xffffffffU; // seconds, or not used
+    std::string txMessage;
 };
 
 inline std::vector<std::uint8_t> status(const std::string &id, const StatusInfo &s)
@@ -105,22 +111,22 @@ inline std::vector<std::uint8_t> status(const std::string &id, const StatusInfo 
     w.utf8(s.dxCall);
     w.utf8(""); // report
     w.utf8(s.mode); // Tx mode
-    w.boolean(false); // Tx enabled (WSJT-X's Enable Tx button; there is none here)
+    w.boolean(s.txEnabled); // WSJT-X's Enable Tx
     w.boolean(s.transmitting);
     w.boolean(s.decoding);
     w.u32(s.rxDf);
     w.u32(s.txDf);
     w.utf8(s.deCall);
     w.utf8(s.deGrid);
-    w.utf8(""); // DX grid
+    w.utf8(s.dxGrid);
     w.boolean(false); // Tx watchdog
-    w.utf8(""); // sub-mode
+    w.utf8(s.subMode);
     w.boolean(false); // fast mode
     w.u8(0); // special operation mode: none
     w.u32(0xffffffffU); // frequency tolerance: not used
-    w.u32(0xffffffffU); // T/R period: not used
+    w.u32(s.trPeriod);
     w.utf8("wfview TCI Digi"); // configuration name
-    w.utf8(""); // Tx message
+    w.utf8(s.txMessage);
     return w.bytes;
 }
 

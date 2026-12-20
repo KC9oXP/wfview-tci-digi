@@ -2,6 +2,7 @@
 // (engine/ctydat.h), ADIF reading, new DXCC / grid / call / zone status, the colour
 // priority list, and importing WSJT-X's own colours from WSJT-X.ini (engine/workedb4.h).
 // Run from the source tree root, or pass it: test_workedb4 <source dir>
+#include "gridstate.h"
 #include "workedb4.h"
 
 #include <cstdio>
@@ -171,6 +172,18 @@ int main(int argc, char **argv)
                          "CQ",
                          3)
               + std::string(1, '\0'));
+
+    std::printf("State / province from the grid\n");
+    gs::Table states;
+    CHECK(states.load(readFile(root + "resources/gridstate.txt")) > 2000);
+    CHECK(states.lookup("EN71", "US") == "IN" && states.lookup("EN71ar", "US") == "IN");
+    CHECK(states.lookup("FN31", "US") == "CT");
+    CHECK(states.lookup("FN03", "CA") == "ON" && states.lookup("FN03", "US") == "NY"); // border grid
+    CHECK(states.lookup("QF22", "AU") == "VIC");
+    CHECK(states.lookup("BP51", "US") == "AK");
+    CHECK(states.lookup("JO01", "US").empty() && states.lookup("EN71", "").empty());
+    CHECK(gs::isoFor(db.lookup("VK3GG").name) == "AU" && gs::isoFor(db.lookup("KL7AA").name) == "US");
+    CHECK(gs::isoFor(db.lookup("G4ABC").name).empty());
 
     std::printf("LoTW users\n");
     wb::LotwUsers lotw;

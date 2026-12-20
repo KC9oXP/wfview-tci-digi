@@ -66,16 +66,8 @@ WsjtxFiles::WsjtxFiles(QSettings *settings, QObject *parent)
     const bool haveColours = m_settings->contains(QStringLiteral("Colours"));
     m_colours = wb::load(m_settings->value(QStringLiteral("Colours")).toString().toStdString());
     m_settings->endGroup();
-    // First run: someone coming from WSJT-X gets the colours they had there.
     if (!haveColours)
-    {
-        QString why;
-        if (importFromWsjtx(&why))
-            emit logLine(tr("Decode colours taken from %1").arg(iniPath()));
-        else
-            save();
-    }
-
+        save(); // WSJT-X's defaults; the first-run question offers WSJT-X's own colours
     m_reloadLater.setSingleShot(true);
     m_reloadLater.setInterval(2000);
     connect(&m_reloadLater, &QTimer::timeout, this, &WsjtxFiles::reload);
@@ -249,6 +241,7 @@ std::shared_ptr<WsjtxFiles::Data> WsjtxFiles::load(
         }
     }
     d->db.load(best);
+    d->states.load(readAll(QStringLiteral(":/gridstate.txt")));
     if (!adif.isEmpty())
         wb::readAdif(readAll(adif),
                      [&](const wb::AdifQso &q)
@@ -363,7 +356,17 @@ WsjtxFiles::Info WsjtxFiles::classify(
     }
     i.colours = wb::pick(m_colours, i.types);
     if (cq && m_data)
-        i.append = QString::fromStdString(wb::appendage(i.colours.top, m_data->db.lookup(from.toStdString())));
+    {
+        const cty::Record r = m_data->db.lookup(from.toStdString());
+        i.append = QString::fromStdString(wb::appendage(i.colours.top, r));
+        // With the country: the state / province the grid is in (US, Canada, Australia).
+        const bool countryShown = i.colours.top != wb::Continent && i.colours.top != wb::ContinentBand
+            && i.colours.top != wb::CQZone && i.colours.top != wb::CQZoneBand && i.colours.top != wb::ITUZone
+            && i.colours.top != wb::ITUZoneBand;
+        const std::string state = m_data->states.lookup(grid.toStdString(), gs::isoFor(r.name));
+        if (countryShown && !state.empty() && !i.append.isEmpty())
+            i.append = QString::fromStdString(state) + QStringLiteral(", ") + i.append;
+    }
     return i;
 }
 

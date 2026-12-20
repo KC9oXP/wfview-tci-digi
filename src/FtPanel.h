@@ -67,8 +67,6 @@ private:
     bool passesFilter(int row) const;
     void applyFilter();
     void addSeparator(QTableWidget *t, qint64 slotMs, int mode);
-    void scrollIfAtEnd(QTableWidget *t, bool wasAtEnd);
-    static bool atEnd(QTableWidget *t);
     void syncMarkers();
     void syncRange();
     QComboBox *m_wfWidth = nullptr;
