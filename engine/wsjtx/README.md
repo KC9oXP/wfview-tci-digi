@@ -23,10 +23,11 @@ Added for wfview TCI Digi (GPLv3):
 The app loads the library at run time (`src/FtxLibrary.cpp`), so the app itself
 is built as usual (MSVC on Windows) and the library separately with gfortran:
 
-- **Windows**: MSYS2, in a *MSYS2 MINGW64* shell:
-  `pacman -S --needed mingw-w64-x86_64-gcc-fortran mingw-w64-x86_64-fftw`, then
-  `./build-ftx.sh` gives `build/ftx.dll`, statically linked (no other DLLs needed).
-  Put it next to `wfview-tci-digi.exe`.
+- **Windows**: MSYS2, in a *MSYS2 UCRT64* shell (MSYS2 no longer builds FFTW for MINGW64):
+  `pacman -S --needed mingw-w64-ucrt-x86_64-gcc-fortran mingw-w64-ucrt-x86_64-fftw`, then
+  `./build-ftx.sh` gives `build/ftx.dll` and `build/ftx_tx.dll`, statically linked when
+  MSYS2 has the static libraries (otherwise the DLLs they need are copied beside them).
+  Put them all next to `wfview-tci-digi.exe`.
 - **Linux**: `sudo apt install gfortran libfftw3-dev`, `./build-ftx.sh` gives
   `build/libftx.so`. Put it next to the program (or in `../lib`, as the AppImage does).
 - **macOS**: `brew install gcc fftw`, `./build-ftx.sh` gives `build/libftx.dylib`.

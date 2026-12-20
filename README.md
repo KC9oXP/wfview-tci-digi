@@ -874,13 +874,13 @@ FFTW (the app loads it at run time, so the app itself needs no Fortran and build
 ```
 # Linux:   sudo apt install gfortran libfftw3-dev
 # macOS:   brew install gcc fftw
-# Windows: MSYS2, "MSYS2 MINGW64" shell:
-#          pacman -S --needed mingw-w64-x86_64-gcc-fortran mingw-w64-x86_64-fftw
+# Windows: MSYS2, "MSYS2 UCRT64" shell:
+#          pacman -S --needed mingw-w64-ucrt-x86_64-gcc-fortran mingw-w64-ucrt-x86_64-fftw
 engine/wsjtx/build-ftx.sh build/ftx
 ```
 
-This makes `ftx` and `ftx_tx` (`.dll` statically linked on Windows, `lib*.so`, `lib*.dylib`);
-put both next to the program (the AppImage has them in `usr/lib`). Without them the tab says
+This makes `ftx` and `ftx_tx` (`.dll` on Windows, `lib*.so`, `lib*.dylib`);
+put them (and any DLLs copied beside them) next to the program (the AppImage has them in `usr/lib`). Without them the tab says
 so and the rest of the program works. See `engine/wsjtx/README.md`.
 
 Tests. The modems are Qt-free engines (`engine/`), each tested encoder -> decoder with

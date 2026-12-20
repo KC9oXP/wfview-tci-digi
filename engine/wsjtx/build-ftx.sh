@@ -4,9 +4,10 @@
 #
 #   Linux   -> libftx.so    + libftx_tx.so      (needs gfortran and libfftw3-dev)
 #   macOS   -> libftx.dylib + libftx_tx.dylib   (brew install gcc fftw)
-#   Windows -> ftx.dll      + ftx_tx.dll        (MSYS2 MINGW64 shell:
-#                              pacman -S mingw-w64-x86_64-gcc-fortran mingw-w64-x86_64-fftw)
-#              linked statically, so the DLLs need no other DLLs.
+#   Windows -> ftx.dll      + ftx_tx.dll        (MSYS2 UCRT64 shell:
+#                              pacman -S mingw-w64-ucrt-x86_64-gcc-fortran mingw-w64-ucrt-x86_64-fftw)
+#              linked statically if MSYS2 has the static libraries; otherwise the few
+#              DLLs they need (gfortran runtime, FFTW) are copied next to them.
 #
 # The two files are the same code: the app decodes with the first and makes its
 # transmit audio with the second, so the two never share WSJT-X's internal state
@@ -26,7 +27,7 @@ FFLAGS="-O2 -fPIC -funroll-all-loops -fno-second-underscore -fallow-argument-mis
 # Paths may have spaces ("E:/Software Projects/..."): keep them in arrays.
 inc=(-I"$here" -I"$here/ft8" -I"$here/ft4")
 # fftw3.f03 (FFTW's Fortran interface) lives in the compiler's include dir or FFTW's.
-for d in /usr/include /usr/local/include /opt/homebrew/include /mingw64/include "${FFTW_INC:-}"; do
+for d in /usr/include /usr/local/include /opt/homebrew/include /ucrt64/include /mingw64/include "${FFTW_INC:-}"; do
   [ -n "$d" ] && [ -f "$d/fftw3.f03" ] && inc+=(-I"$d")
 done
 os="$(uname -s)"
@@ -65,7 +66,15 @@ link() { # $1 = library name without prefix / extension
   local target="$out/$pre$1.$ext"
   case "$os" in
     MINGW*|MSYS*)
-      "$FC" -shared -o "$target" "${objs[@]}" -static -lfftw3f -lm -Wl,--export-all-symbols ;;
+      if ! "$FC" -shared -o "$target" "${objs[@]}" -static -lfftw3f -lm -Wl,--export-all-symbols; then
+        echo "Static link failed: linking against the DLLs and copying them next to $target"
+        "$FC" -shared -o "$target" "${objs[@]}" -lfftw3f -lm -Wl,--export-all-symbols
+        # Copy the MSYS2 DLLs it needs (not Windows' own).
+        ldd "$target" | awk '{print $3}' | grep -iE '^/(ucrt64|mingw64|clang64)/' | while read -r dll; do
+          cp -f "$dll" "$out/"
+          echo "  copied $(basename "$dll")"
+        done
+      fi ;;
     Darwin)
       "$FC" -dynamiclib -o "$target" "${objs[@]}" -L/opt/homebrew/lib -L/usr/local/lib -lfftw3f \
         -install_name "@rpath/$pre$1.$ext" ;;

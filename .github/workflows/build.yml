@@ -182,15 +182,14 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: false
-          install: mingw-w64-x86_64-gcc-fortran mingw-w64-x86_64-fftw
+          install: mingw-w64-ucrt-x86_64-gcc-fortran mingw-w64-ucrt-x86_64-fftw
       - name: FT8/FT4 library (WSJT-X Fortran, MSYS2 gfortran)
         shell: msys2 {0}
         run: |
           engine/wsjtx/build-ftx.sh "$PWD/ftx"
           ls -l ftx/*.dll
-          # Statically linked: only Windows' own DLLs.
           objdump -p ftx/ftx.dll | grep "DLL Name"
       - name: Build app
         shell: cmd
@@ -206,8 +205,7 @@ jobs:
           nmake
           cl /nologo /EHsc ..\tests\fake_tqsl.cpp /Fe:fake_tqsl.exe
           windeployqt --release --no-translations release\test_e2e.exe
-          copy ..\ftx\ftx.dll release\
-          copy ..\ftx\ftx_tx.dll release\
+          copy ..\ftx\*.dll release\
           release\test_e2e.exe
       - name: Package
         shell: pwsh
@@ -216,7 +214,7 @@ jobs:
           $out = "wfview-tci-digi-$ver-win64"
           New-Item -ItemType Directory $out | Out-Null
           Copy-Item build\release\wfview-tci-digi.exe $out\
-          Copy-Item ftx\ftx.dll, ftx\ftx_tx.dll $out\
+          Copy-Item ftx\*.dll $out\
           # Qt's own Japanese texts (Yes / No ...) for the Japanese translation; add a
           # language here when a new catalog is added to TRANSLATIONS.
           windeployqt --release --translations ja --no-system-d3d-compiler --no-opengl-sw "$out\wfview-tci-digi.exe"
