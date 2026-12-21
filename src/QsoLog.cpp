@@ -1,10 +1,11 @@
 #include "QsoLog.h"
-#include "rstparse.h"
 
 #include "AppPaths.h"
 #include "CallLookup.h"
+#include "rstparse.h"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -19,8 +20,8 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QTableWidget>
-#include <QTimer>
 #include <QTimeZone>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -93,6 +94,7 @@ QString record(const Qso &q)
     r += field("QTH", q.qth);
     r += field("GRIDSQUARE", q.grid.toUpper());
     r += field("COMMENT", q.comment);
+    r += field("TX_PWR", q.txPwr);
     r += field("STATION_CALLSIGN", q.myCall.toUpper());
     r += field("MY_GRIDSQUARE", q.myGrid.toUpper());
     return r.trimmed() + QStringLiteral(" <EOR>\n");
@@ -158,6 +160,8 @@ QList<Qso> parse(const QString &text)
             q.grid = v;
         else if (name == QLatin1String("COMMENT"))
             q.comment = v;
+        else if (name == QLatin1String("TX_PWR"))
+            q.txPwr = v;
         else if (name == QLatin1String("STATION_CALLSIGN"))
             q.myCall = v;
         else if (name == QLatin1String("MY_GRIDSQUARE"))
@@ -195,6 +199,40 @@ QsoLogDock::QsoLogDock(QSettings *settings, QWidget *parent)
     m_myGrid = edit(4);
     m_myGrid->setText(m_settings->value(QStringLiteral("Station/MyGrid")).toString());
     m_myGrid->setToolTip(tr("Your Maidenhead grid, written as MY_GRIDSQUARE."));
+    // Power: the radio's average output while transmitting (from wfview), or a fixed value.
+    m_power = edit(4);
+    m_power->setObjectName(QStringLiteral("qsoPower"));
+    m_power->setToolTip(tr("Transmit power in watts, logged as TX_PWR. You can type over it."));
+    m_powerMode = new QComboBox();
+    m_powerMode->setObjectName(QStringLiteral("qsoPowerMode"));
+    m_powerMode->addItem(tr("W radio avg"), QStringLiteral("radio"));
+    m_powerMode->addItem(tr("W fixed"), QStringLiteral("fixed"));
+    m_powerMode->setToolTip(tr("Radio avg: the average of the radio's output (wfview's power reading) while "
+                               "transmitting since the last QSO was logged.\nFixed: always the value in the box "
+                               "(type your power once)."));
+    m_powerMode->setCurrentIndex(
+        std::max(0, m_powerMode->findData(m_settings->value(QStringLiteral("QsoLog/PowerMode"), "radio").toString())));
+    m_powerTimer = new QTimer(this);
+    m_powerTimer->setInterval(250);
+    connect(m_powerTimer, &QTimer::timeout, this, &QsoLogDock::samplePower);
+    connect(m_powerMode,
+            &QComboBox::currentIndexChanged,
+            this,
+            [this]()
+            {
+                m_settings->setValue(QStringLiteral("QsoLog/PowerMode"), m_powerMode->currentData().toString());
+                m_powerAuto.clear();
+                showPower();
+            });
+    connect(m_power,
+            &QLineEdit::textEdited,
+            this,
+            [this](const QString &t)
+            {
+                if (m_powerMode->currentData().toString() == QLatin1String("fixed"))
+                    m_settings->setValue(QStringLiteral("QsoLog/PowerFixed"), t.trimmed());
+            });
+    showPower();
     int r = 0;
     g->addWidget(new QLabel(tr("Call")), r, 0);
     g->addWidget(m_call, r, 1);
@@ -212,6 +250,10 @@ QsoLogDock::QsoLogDock(QSettings *settings, QWidget *parent)
     g->addWidget(m_grid, r, 1);
     g->addWidget(new QLabel(tr("My grid")), r, 2);
     g->addWidget(m_myGrid, r, 3);
+    ++r;
+    g->addWidget(new QLabel(tr("Power")), r, 0);
+    g->addWidget(m_power, r, 1);
+    g->addWidget(m_powerMode, r, 2, 1, 2);
     ++r;
     g->addWidget(new QLabel(tr("Comment")), r, 0);
     g->addWidget(m_comment, r, 1, 1, 5);
@@ -289,6 +331,7 @@ QsoLogDock::QsoLogDock(QSettings *settings, QWidget *parent)
 
     auto *row = new QHBoxLayout();
     m_log = new QPushButton(tr("Log QSO"));
+    m_log->setObjectName(QStringLiteral("qsoLogButton"));
     m_log->setToolTip(tr("Append this QSO to the ADIF log (Ctrl+L)."));
     m_log->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_L));
     auto *clear = new QPushButton(tr("Clear"));
@@ -335,10 +378,8 @@ QsoLogDock::QsoLogDock(QSettings *settings, QWidget *parent)
                 if (!c.isEmpty())
                     emit callEntered(c);
             });
-    connect(m_rstS,
-            &QLineEdit::textChanged,
-            this,
-            [this](const QString &t) { emit rstSentChanged(t.trimmed(), m_mode); });
+    connect(
+        m_rstS, &QLineEdit::textChanged, this, [this](const QString &t) { emit rstSentChanged(t.trimmed(), m_mode); });
     connect(m_myGrid,
             &QLineEdit::editingFinished,
             this,
@@ -563,6 +604,7 @@ void QsoLogDock::clearForm()
     setRstRcvd(defaultRst());
     m_rxText.clear();
     m_start = QDateTime();
+    resetPowerAverage();
 }
 
 void QsoLogDock::logQso()
@@ -596,6 +638,7 @@ void QsoLogDock::logQso()
     q.freqHz = m_hz;
     q.myCall = m_myCall;
     q.myGrid = m_myGrid->text().trimmed();
+    q.txPwr = powerText();
     if (writeQso(q))
         clearForm();
 }
@@ -616,6 +659,7 @@ bool QsoLogDock::writeQso(const Qso &q)
     addRow(q, true);
     emit logged(tr("Logged %1 %2 %3").arg(q.call, q.submode.isEmpty() ? q.mode : q.submode, Adif::band(q.freqHz)));
     emit qsoLogged(q);
+    resetPowerAverage(); // the next QSO's average starts now
     m_info->setText(tr("Logged %1 at %2Z.").arg(q.call, q.off.toString(QStringLiteral("HH:mm"))));
     return true;
 }
@@ -635,6 +679,8 @@ bool QsoLogDock::logExternal(Qso q, bool prompt, QWidget *parent)
         q.myCall = m_myCall;
     if (q.myGrid.isEmpty())
         q.myGrid = m_myGrid->text().trimmed();
+    if (q.txPwr.isEmpty())
+        q.txPwr = powerText();
     // Name / QTH (and grid) looked up for this call in the form.
     if (m_call->text().trimmed().compare(q.call, Qt::CaseInsensitive) == 0)
     {
@@ -651,18 +697,20 @@ bool QsoLogDock::logExternal(Qso q, bool prompt, QWidget *parent)
     }
     if (prompt)
     {
-        const QString what = tr("Log this QSO?\n\n%1   %2   %3\nSent %4   Rcvd %5%6\n%7 - %8 UTC")
-                                 .arg(q.call,
-                                      q.submode.isEmpty() ? q.mode : q.submode,
-                                      q.freqHz > 0 ? QStringLiteral("%1 MHz").arg(q.freqHz / 1e6, 0, 'f', 3) : QString(),
-                                      q.rstSent.isEmpty() ? QStringLiteral("-") : q.rstSent,
-                                      q.rstRcvd.isEmpty() ? QStringLiteral("-") : q.rstRcvd,
-                                      q.grid.isEmpty() ? QString() : tr("   Grid %1").arg(q.grid)
-                                          + (q.comment.isEmpty() ? QString() : QStringLiteral("\n") + q.comment),
-                                      q.on.toString(QStringLiteral("HH:mm")),
-                                      q.off.toString(QStringLiteral("HH:mm")));
-        if (QMessageBox::question(parent ? parent : this, tr("Log QSO"), what, QMessageBox::Yes | QMessageBox::No,
-                                  QMessageBox::Yes)
+        const QString what
+            = tr("Log this QSO?\n\n%1   %2   %3\nSent %4   Rcvd %5%6\n%7 - %8 UTC")
+                  .arg(q.call,
+                       q.submode.isEmpty() ? q.mode : q.submode,
+                       q.freqHz > 0 ? QStringLiteral("%1 MHz").arg(q.freqHz / 1e6, 0, 'f', 3) : QString(),
+                       q.rstSent.isEmpty() ? QStringLiteral("-") : q.rstSent,
+                       q.rstRcvd.isEmpty() ? QStringLiteral("-") : q.rstRcvd,
+                       q.grid.isEmpty() ? QString()
+                                        : tr("   Grid %1").arg(q.grid)
+                               + (q.comment.isEmpty() ? QString() : QStringLiteral("\n") + q.comment),
+                       q.on.toString(QStringLiteral("HH:mm")),
+                       q.off.toString(QStringLiteral("HH:mm")));
+        if (QMessageBox::question(
+                parent ? parent : this, tr("Log QSO"), what, QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes)
             != QMessageBox::Yes)
         {
             m_info->setText(tr("%1 not logged.").arg(q.call));
@@ -674,6 +722,72 @@ bool QsoLogDock::logExternal(Qso q, bool prompt, QWidget *parent)
     if (m_call->text().trimmed().compare(q.call, Qt::CaseInsensitive) == 0)
         clearForm();
     return true;
+}
+
+void QsoLogDock::setTxPower(double watts)
+{
+    m_txPowerNow = watts;
+}
+
+void QsoLogDock::setRadioTransmitting(bool on)
+{
+    m_radioTx = on;
+    if (on)
+        m_powerTimer->start();
+    else
+    {
+        m_powerTimer->stop();
+        m_txPowerNow = 0.0;
+    }
+}
+
+void QsoLogDock::samplePower()
+{
+    // Time average: the last reading, every 250 ms while transmitting (wfview sends a reading
+    // only when it changes). Ramp-up readings near zero are left out.
+    if (!m_radioTx || m_txPowerNow < 0.5)
+        return;
+    m_powerSum += m_txPowerNow;
+    ++m_powerSamples;
+    showPower();
+}
+
+void QsoLogDock::resetPowerAverage()
+{
+    m_powerSum = 0.0;
+    m_powerSamples = 0;
+    m_powerAuto.clear();
+    if (m_powerMode->currentData().toString() != QLatin1String("fixed"))
+        m_power->clear(); // a value typed for the last QSO goes with it
+    showPower();
+}
+
+void QsoLogDock::showPower()
+{
+    const bool fixed = m_powerMode->currentData().toString() == QLatin1String("fixed");
+    QString text;
+    if (fixed)
+        text = m_settings->value(QStringLiteral("QsoLog/PowerFixed")).toString();
+    else if (m_powerSamples > 0)
+    {
+        const double avg = m_powerSum / double(m_powerSamples);
+        text = avg >= 10.0 ? QString::number(qRound(avg)) : QString::number(avg, 'f', 1);
+    }
+    // Radio avg: a value typed over ours is kept until the QSO is logged or cleared.
+    if (!fixed && m_power->text() != m_powerAuto && !m_power->text().isEmpty())
+        return;
+    if (m_power->text() != text)
+        m_power->setText(text);
+    m_powerAuto = text;
+}
+
+QString QsoLogDock::powerText() const
+{
+    QString t = m_power->text().trimmed();
+    t.remove(QLatin1Char('W'), Qt::CaseInsensitive);
+    bool ok = false;
+    const double w = t.trimmed().toDouble(&ok);
+    return ok && w > 0.0 ? QString::number(w, 'g', 6) : QString();
 }
 
 void QsoLogDock::addRow(const Qso &q, bool top)

@@ -148,7 +148,7 @@ public:
     {
         return m_dial;
     }
-    // Put the radio in USB data mode while decoding here (default on).
+    // Warn when the radio is not in USB or a data mode while decoding here (default on; setting FT/SetDataMode).
     bool setDataMode() const
     {
         return m_setDataMode;

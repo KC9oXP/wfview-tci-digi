@@ -74,6 +74,7 @@
 #include <QHostAddress>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QLabel>
 #include <QPainter>
@@ -93,6 +94,7 @@
 #include <QUrlQuery>
 #include <QTimeZone>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QWheelEvent>
 #include <cmath>
 #include <cstdio>
@@ -2917,10 +2919,11 @@ static void runFtBusyBand()
     }
 }
 
-// FT8 / FT4 needs USB: a radio left in AM while the tab decodes goes back to USB data mode.
+// FT8 / FT4 needs USB: a radio in AM while the tab decodes gets a red bar and one pop-up; the mode
+// is left for the user to change (DIGU would make wfview pick Data 1).
 static void runFtDataMode()
 {
-    std::printf("\n=== 0.9.25: FT8/FT4 puts a radio left in AM back in USB data mode ===\n");
+    std::printf("\n=== 0.9.25: FT8/FT4 warns when the radio is in AM (and leaves the mode alone) ===\n");
     MockTciServer server;
     server.listen();
     QTemporaryDir tmp;
@@ -2935,29 +2938,121 @@ static void runFtDataMode()
     auto *ft = w.findChild<FtEngine *>();
     auto *panel = w.findChild<FtPanel *>();
     auto *tabs = w.findChild<QTabWidget *>();
-    CHECK(client && ft && panel && tabs);
-    if (!client || !ft || !panel || !tabs)
+    auto *banner = panel ? panel->findChild<QLabel *>(QStringLiteral("ftModeBanner")) : nullptr;
+    CHECK(client && ft && panel && tabs && banner);
+    if (!client || !ft || !panel || !tabs || !banner)
         return;
     CHECK(waitFor([&] { return client->isReady(); }, 5000));
     tabs->setCurrentWidget(panel);
     ft->setDecoding(true);
     pump(300);
-    CHECK(ft->setDataMode()); // on by default
+    CHECK(ft->setDataMode()); // the warning is on by default
+    CHECK(banner->isHidden()); // DIGU: fine
+    auto popups = [&]()
+    {
+        int n = 0;
+        for (QMessageBox *b : w.findChildren<QMessageBox *>(QStringLiteral("ftModeBox")))
+            n += b->isVisible() ? 1 : 0;
+        return n;
+    };
     client->setModulation(QStringLiteral("am"));
-    CHECK(waitFor([&] { return server.lastMode.compare(QStringLiteral("digu"), Qt::CaseInsensitive) == 0
-                               && client->modulation() == QStringLiteral("DIGU"); },
-                  6000));
-    std::printf("  radio now %s\n", qPrintable(client->modulation()));
-    // Off: left alone.
+    CHECK(waitFor([&] { return !banner->isHidden() && popups() == 1; }, 3000));
+    std::printf("  banner: %s\n", qPrintable(banner->text()));
+    CHECK(banner->text().contains(QStringLiteral("AM")));
+    pump(2500);
+    CHECK(client->modulation() == QStringLiteral("AM")); // not changed for the user
+    CHECK(popups() == 1); // one pop-up per wrong mode
+    client->setModulation(QStringLiteral("digu"));
+    CHECK(waitFor([&] { return banner->isHidden() && popups() == 0; }, 3000));
+    // Off: nothing.
     ft->setSetDataMode(false);
     client->setModulation(QStringLiteral("am"));
-    pump(3000);
-    CHECK(client->modulation() == QStringLiteral("AM"));
-    // On again, but Monitor off: left alone too.
-    ft->setSetDataMode(true);
-    ft->setDecoding(false);
-    pump(3000);
-    CHECK(client->modulation() == QStringLiteral("AM"));
+    pump(1500);
+    CHECK(banner->isHidden() && popups() == 0);
+}
+
+// QSO log Power: the radio's average output while transmitting, or a fixed value; logged as TX_PWR.
+static void runQsoPower()
+{
+    std::printf("\n=== 1.0.0: QSO log power (radio average / fixed) ===\n");
+    QTemporaryDir tmp;
+    QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("Paths/Data"), tmp.filePath(QStringLiteral("data")));
+    AppPaths::init(&settings);
+    struct Release
+    {
+        ~Release()
+        {
+            AppPaths::init(nullptr);
+        }
+    } release;
+    QsoLogDock dock(&settings);
+    auto *power = dock.findChild<QLineEdit *>(QStringLiteral("qsoPower"));
+    auto *mode = dock.findChild<QComboBox *>(QStringLiteral("qsoPowerMode"));
+    auto *call = dock.findChild<QLineEdit *>(QStringLiteral("qsoCall"));
+    auto *logBtn = dock.findChild<QPushButton *>(QStringLiteral("qsoLogButton"));
+    CHECK(power && mode && call && logBtn);
+    if (!power || !mode || !call || !logBtn)
+        return;
+    dock.setMyCall(QStringLiteral("KC9OXP"));
+    dock.setMode(QStringLiteral("RTTY"), QString(), QStringLiteral("RTTY"));
+    dock.setRadio(14083000, QStringLiteral("DIGU"));
+    CHECK(mode->currentData().toString() == QStringLiteral("radio") && power->text().isEmpty());
+    // 40 W then 60 W for about the same time: about 50 W. Not transmitting: not counted.
+    dock.setTxPower(100);
+    pump(600);
+    dock.setRadioTransmitting(true);
+    dock.setTxPower(40);
+    pump(1000);
+    dock.setTxPower(60);
+    pump(1000);
+    dock.setRadioTransmitting(false);
+    pump(500);
+    std::printf("  radio average: %s W\n", qPrintable(power->text()));
+    CHECK(std::abs(power->text().toDouble() - 50.0) <= 6.0);
+    call->setText(QStringLiteral("W1AW"));
+    logBtn->click();
+    auto readLog = [&]()
+    {
+        QFile f(dock.logPath());
+        f.open(QIODevice::ReadOnly | QIODevice::Text);
+        return QString::fromUtf8(f.readAll());
+    };
+    const QString first = readLog();
+    CHECK(first.contains(QStringLiteral("<CALL:4>W1AW")) && first.contains(QStringLiteral("<TX_PWR:")));
+    CHECK(power->text().isEmpty()); // the next QSO starts a new average
+    // Typed over: kept for this QSO.
+    dock.setRadioTransmitting(true);
+    dock.setTxPower(80);
+    pump(600);
+    power->setText(QStringLiteral("75"));
+    pump(600);
+    CHECK(power->text() == QStringLiteral("75"));
+    dock.setRadioTransmitting(false);
+    // The FT8 tab's path (logExternal) gets it too.
+    Qso q;
+    q.call = QStringLiteral("K7XYZ");
+    q.mode = QStringLiteral("FT8");
+    q.freqHz = 14075500;
+    CHECK(dock.logExternal(q, false, nullptr));
+    CHECK(readLog().contains(QStringLiteral("<CALL:5>K7XYZ")) && readLog().contains(QStringLiteral("<TX_PWR:2>75")));
+    // Fixed: the box keeps its value from QSO to QSO and after a restart.
+    mode->setCurrentIndex(mode->findData(QStringLiteral("fixed")));
+    power->clear();
+    power->insert(QStringLiteral("100")); // as typed (emits textEdited)
+    CHECK(settings.value(QStringLiteral("QsoLog/PowerFixed")).toString() == QStringLiteral("100"));
+    call->setText(QStringLiteral("JA1ABC"));
+    logBtn->click();
+    CHECK(readLog().contains(QStringLiteral("<CALL:6>JA1ABC")) && readLog().contains(QStringLiteral("<TX_PWR:3>100")));
+    CHECK(power->text() == QStringLiteral("100"));
+    {
+        QsoLogDock again(&settings);
+        auto *p2 = again.findChild<QLineEdit *>(QStringLiteral("qsoPower"));
+        auto *m2 = again.findChild<QComboBox *>(QStringLiteral("qsoPowerMode"));
+        CHECK(p2 && m2 && m2->currentData().toString() == QStringLiteral("fixed") && p2->text() == QStringLiteral("100"));
+    }
+    const QList<Qso> back = Adif::parse(readLog());
+    CHECK(back.size() == 3 && back.last().txPwr == QStringLiteral("100"));
 }
 
 static void runWsjtxFiles()
@@ -3129,6 +3224,8 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     // Unbuffered, so the log shows how far a test got if one crashes.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    // No first-start WSJT-X question in every window the tests open (its own test builds it).
+    app.setProperty("noFirstRunQuestions", true);
     const QStringList args = app.arguments();
     const int serve = args.indexOf(QStringLiteral("--serve"));
     if (serve >= 0)
@@ -3163,6 +3260,7 @@ int main(int argc, char *argv[])
     runWsjtxFiles();
     runFtBusyBand();
     runFtDataMode();
+    runQsoPower();
     runSstvRedecode();
     runWwv();
     runMemories();

@@ -1,9 +1,9 @@
 #pragma once
 
+#include "QsoLog.h"
 #include "TciClient.h"
 #include "inputlevel.h"
 #include "memories.h"
-#include "QsoLog.h"
 
 #include <QElapsedTimer>
 #include <QMainWindow>
@@ -227,14 +227,14 @@ private:
     double m_snrHz = 0.0; // audio frequency it was measured at
     QElapsedTimer m_snrAge;
     QTimer m_stallTimer;
-    QElapsedTimer m_ftModeSet;
-    QString usbDataMode() const;
+    QString m_ftModeWarned;
+    QPointer<QMessageBox> m_ftModeBox;
     void ensureFtDataMode();
     QElapsedTimer m_stallClock, m_stallLogged;
     QLabel *m_snrLabel = nullptr; // live SNR of the signal on the tab in use
     QTimer m_snrShow;
     InputLevelMeter *m_inLevel = nullptr; // RX input dBFS, top bar, same for every tab
-    inlevel::Meter m_inMeter;               // RX audio since the last reading
+    inlevel::Meter m_inMeter; // RX audio since the last reading
     inlevel::PeakHold m_inHold;
     QElapsedTimer m_inClock;
     QList<ModemEngine *> m_txEngines; // m_modems + tune tone + CW ID

@@ -48,6 +48,8 @@ public slots:
     void setFilterHz(int lowHz, int highHz);
     // Worked before, decode colours and WSJT-X's files (none: the tab's own colours).
     void setWsjtx(WsjtxFiles *files);
+    // Red bar: the radio is in a mode FT8 / FT4 cannot use ("" hides it).
+    void setModeWarning(const QString &text);
 
 private slots:
     void syncSettings();
@@ -62,7 +64,11 @@ private:
     QWidget *buildTop();
     QWidget *buildBottom();
     // kind: what the row is, for the Band Activity filter (kCq, kToMe, kSeparator ...).
-    void addRow(QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, int kind,
+    void addRow(QTableWidget *t,
+                const QStringList &cells,
+                const QColor &bg,
+                const QVariant &data,
+                int kind,
                 const QColor &fg = QColor());
     bool passesFilter(int row) const;
     void applyFilter();
@@ -76,6 +82,7 @@ private:
     QSettings *m_settings;
 
     QLabel *m_libBanner = nullptr;
+    QLabel *m_modeBanner = nullptr;
     QComboBox *m_mode = nullptr;
     QPushButton *m_monitor = nullptr;
     QPushButton *m_erase = nullptr;

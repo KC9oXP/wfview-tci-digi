@@ -1,12 +1,12 @@
 # wfview TCI Digi
 
 > [!WARNING]
-> **Beta release (1.0.0): it does a lot and works on the author's station, but it is still in testing.**
+> **Beta release: still in testing.**
 > Expect bugs, rough edges and changes between versions. So far it has been used on one
 > station: an IC-7610 and an FT-991A, each with wfview v3. When you transmit, start into a
 > dummy load or at low power and keep an eye on the radio. Bug reports and test results
 > are welcome in the Issues tab. The FT8/FT4 tab (new in 1.0.0) has made QSOs on the air but
-> is the newest part, and the WSPR tab (0.9.17) has had little air time.
+> is the newest part, and the WSPR tab has had little air time.
 
 **wfview TCI Digi** is a stand-alone digital-modes program for **wfview**. wfview runs
 the radio; this program connects to wfview's **TCI** server (Transceiver Control
@@ -32,12 +32,12 @@ wfview reaches the radio over LAN or over USB.
 | **CW** | yes | yes (audio CW) | Two decoders (keyer and hand key), auto pitch and speed, a list of every CW signal in the passband |
 | **RTTY** | yes | yes (AFSK) | Any baud and shift, crossed-ellipse tuning scope, auto-tune, presets |
 | **PSK** | yes | yes | BPSK31, BPSK63, BPSK125; click a signal on the waterfall to tune it; a list of every PSK signal in the passband |
-| **Feld Hell** | yes | yes | Painted receive with auto column alignment and 30 minutes of scrollback |
+| **Feld Hell** | yes | yes | Painted receive with auto column alignment, 30 minutes of scrollback and your choice of colours (amber, green phosphor, black on white ...) |
 | **Olivia / Contestia** | yes | yes | All the usual tone/bandwidth settings; interoperates with fldigi |
 | **MT63** | yes | yes | 500 / 1000 / 2000 Hz, short or long interleave (MT63-1KL for net traffic); fldigi's code |
 | **SSTV** | yes | yes | Martin, Scottie, Robot, PD modes; auto start, auto slant, auto offset; decode a manual start again in another mode or try all modes; send a picture with CQ / answer / report / 73 text, a timestamp and two custom text or picture boxes |
 | **AMTOR FEC** | yes | yes | Mode B (SITOR-B style), 100 baud |
-| **FT8 / FT4** | yes | yes | WSJT-X's own decoders and encoders; Band Activity / Rx Frequency, double-click to answer, Auto Seq, Tx1-Tx6, logs the QSO; PSK Reporter / GridTracker |
+| **FT8 / FT4** | yes | yes | WSJT-X's own decoders and encoders, laid out like WSJT-X: Band Activity / Rx Frequency, double-click to answer, Auto Seq, Auto answer, Tx1-Tx6; WSJT-X's worked-before colours and country / state after CQs; uses and adds to WSJT-X's own log; PSK Reporter / GridTracker |
 | **WSPR** | yes | yes (beacon) | WSJT-X's decoder; 2-minute slots, TX %, band hopping, finds free offsets, uploads to WSPRnet / PSK Reporter / GridTracker |
 | **NAVTEX** | yes | - | 518 / 490 kHz and SITOR-B on HF |
 | **WEFAX** | yes | - | HF weather fax, 60-240 LPM, straightens and saves the chart |
@@ -46,14 +46,16 @@ wfview reaches the radio over LAN or over USB.
 Around the modes:
 
 - **Logging:** a session log of everything decoded and sent, and a QSO log that writes
-  ADIF for QRZ, LoTW or any logger.
+  ADIF for QRZ, LoTW or any logger, with your power (the radio's average output, or a fixed
+  value). FT8/FT4 QSOs also go into WSJT-X's own log when WSJT-X is installed.
 - **Never miss a signal:** long scrollback in every receive pane, a few minutes of
   waterfall history, and the last 2 minutes of receive audio always kept in memory.
 - **Try it without a radio:** play any WAV recording into the decoders.
 - **Screenshots** of the window or a waterfall with one key, stamped with call, time,
   frequency and mode.
-- **Transmit safety:** TX time limit, ALC warning, power/ALC/SWR in the top bar,
-  watchdogs that drop PTT if anything stalls. *Auto TX level* sets the level from the ALC.
+- **Transmit safety:** TX output alarm (no power out: stop or warn), TX time limit, ALC
+  warning, power/ALC/SWR in the top bar, watchdogs that drop PTT if anything stalls.
+  *Auto TX level* sets the level from the ALC.
 - **RSID:** hears the ID burst fldigi sends ahead of a transmission and switches to that
   mode, tab and frequency (and back again when it ends).
 - **Memories and presets:** a list of digital-mode calling frequencies with US license
@@ -93,10 +95,11 @@ most current distributions work). **macOS:** build from source (see [Building](#
 
 ## Screenshots
 
-**Current version (0.9.17).** Rendered by the end-to-end test against a mock of wfview's
+**From 0.9.17.** Rendered by the end-to-end test against a mock of wfview's
 TCI server, which plays an RTTY, a BPSK31 and a Feld Hell station. MT63 and WSPR show the
 layout only (no signal in the mock; the red note on WSPR is there because the test leaves
-*Grid* empty).
+*Grid* empty). The FT8/FT4 tab, new in 1.0.0, is not pictured yet; it looks like WSJT-X's
+main window.
 
 | RTTY | PSK (BPSK31) |
 |---|---|
@@ -407,9 +410,10 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   first seconds of a transmission (a late decode, Now) is swapped in. Messages can be typed
   (free text: up to 13 characters; *Generate Std Msgs* puts the standard ones back). Enable Tx is
   always off when the program starts.
-- **USB data mode:** while the tab decodes, a radio left in AM, FM, CW, LSB ... is put back in
-  USB data mode (DIGU / USB-D / DATA-U, or plain USB if the radio has none), checked every period;
-  the log says when. *Options: Keep the radio in USB data mode* turns it off.
+- **Wrong radio mode:** while the tab decodes with the radio in AM, FM, CW, LSB ..., a red bar
+  and a pop-up say so (once per mode; both go when it is right). The mode is not changed for you:
+  DIGU / DIGL make wfview pick Data 1, and which data mode carries the transmit audio depends on
+  the radio. *Options: Warn when the radio is not in USB or a data mode* turns it off.
 - **Auto answer** (next to *Hold Tx Freq*): when *Enable Tx* is off and a station calls you, it
   is answered as if you had double-clicked its message, and Enable Tx goes on. A 73 or RRR, and
   the station you just logged (for 5 minutes), do not start a QSO.
@@ -731,7 +735,10 @@ logged QSO is always written to the ADIF file. Each one can also go, as soon as 
 - *QSO log* (View > QSO log, Ctrl+Shift+Q): Call / RST / Name / QTH / Grid / Comment with
   frequency, band, mode and times filled in; *Log QSO* (Ctrl+L) appends an ADIF record
   (`wfview-tci-digi.adi` in the logs folder, for QRZ, LoTW via TQSL, or any logger that imports
-  ADIF). Double-click a callsign in any receive pane (or right-click > *Log <call>*) to put it
+  ADIF). *Power* is logged as TX_PWR: in *W radio avg* it is the average of the radio's
+  output (wfview's power reading) while transmitting since the last QSO was logged, filled in
+  as you go; type over it for one QSO. In *W fixed* it is always the value you typed (kept
+  between QSOs and restarts). Double-click a callsign in any receive pane (or right-click > *Log <call>*) to put it
   in the QSO log's Call box. A call typed into the QSO log's Call box (Enter or leaving the box)
   goes to the Call box of every tab, for `{CALL}` in the macros.
 - *Callsign lookup* (Options > *Callsign lookup (QRZ / HamQTH)...*, off until set up): when a
@@ -1026,6 +1033,7 @@ Reporter or GridTracker.
 ## Future
 
 - CW with the radio's own keyer once wfview's TCI server supports `cw_macros`.
+- FT8/FT4: Fox / Hound, contest exchanges, GridTracker's Reply (click a call there to answer).
 - More modes (QPSK31/63, MFSK16/32, DominoEX/THOR are candidates), each as a Qt-free
   engine with tests, the same way the others are written. WEFAX transmit. CHU as a second
   time source.

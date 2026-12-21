@@ -426,6 +426,8 @@ void WsjtxFiles::appendWsjtx(const Qso &q)
     t += QLatin1Char(' ') + adifField("station_callsign", q.myCall.toUpper());
     if (!q.myGrid.isEmpty())
         t += QLatin1Char(' ') + adifField("my_gridsquare", q.myGrid);
+    if (!q.txPwr.isEmpty())
+        t += QLatin1Char(' ') + adifField("tx_pwr", q.txPwr);
     if (!q.comment.isEmpty())
         t += QLatin1Char(' ') + adifField("comment", q.comment);
     if (!q.name.isEmpty())
@@ -455,7 +457,7 @@ void WsjtxFiles::appendWsjtx(const Qso &q)
         QTextStream out(&c);
         out << q.on.toString(QStringLiteral("yyyy-MM-dd,hh:mm:ss,"))
             << q.off.toString(QStringLiteral("yyyy-MM-dd,hh:mm:ss,")) << q.call.toUpper() << ',' << q.grid.toUpper()
-            << ',' << dial << ',' << mode << ',' << q.rstSent << ',' << q.rstRcvd << ",," << q.comment << ',' << q.name
-            << ",,,,\n";
+            << ',' << dial << ',' << mode << ',' << q.rstSent << ',' << q.rstRcvd << ',' << q.txPwr << ',' << q.comment
+            << ',' << q.name << ",,,,\n";
     }
 }

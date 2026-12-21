@@ -397,8 +397,8 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     connect(m_qso, &QsoLogDock::qsoLogged, m_wsjtx, &WsjtxFiles::qsoLogged);
     m_ft->setWsjtxAllTxt(m_wsjtx->allTxtPath());
     QTimer::singleShot(0, m_wsjtx, &WsjtxFiles::reload);
-    // FT8 / FT4 needs USB audio: while the tab decodes, a radio left in AM, FM, CW, LSB ... is put
-    // back in USB data mode (checked each period, on the tab, Monitor and mode changes).
+    // FT8 / FT4 needs USB audio: while the tab decodes, a radio in AM, FM, CW, LSB ... is warned
+    // about (checked each period, on the tab, Monitor and mode changes).
     connect(m_ft, &FtEngine::slotChanged, this, [this]() { ensureFtDataMode(); });
     connect(m_client,
             &TciClient::modulationChanged,
@@ -406,7 +406,8 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
             [this]() { QTimer::singleShot(1000, this, [this]() { ensureFtDataMode(); }); });
     connect(m_tabs, &QTabWidget::currentChanged, this, [this]() { ensureFtDataMode(); });
     // Once, at the first start: found WSJT-X's files (use them?) or not (choose the folder?).
-    if (!m_settings->value(QStringLiteral("WSJTX/FirstRunDone"), false).toBool())
+    if (!m_settings->value(QStringLiteral("WSJTX/FirstRunDone"), false).toBool()
+        && !qApp->property("noFirstRunQuestions").toBool()) // set by the end-to-end test
         QTimer::singleShot(1500,
                            this,
                            [this]()
@@ -603,7 +604,9 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
             {
                 if (m_client->radioTransmitting())
                     m_wspr->addTxPower(power);
+                m_qso->setTxPower(power);
             });
+    connect(m_client, &TciClient::radioTransmitChanged, m_qso, &QsoLogDock::setRadioTransmitting);
     connect(m_client, &TciClient::radioTransmitChanged, m_tools, &TxTools::setRadioTransmitting);
     connect(m_client, &TciClient::radioTransmitChanged, m_powerWatch, &TxPowerWatch::setRadioTransmitting);
     connect(m_powerWatch, &TxPowerWatch::readout, m_txMeter, &QLabel::setText);
@@ -1805,37 +1808,39 @@ void MainWindow::checkRsidReturn()
     statusBar()->showMessage(tr("RSID: signal ended, back to %1.").arg(m_tabs->tabText(i)), 10000);
 }
 
-QString MainWindow::usbDataMode() const
-{
-    // The radio's own name for USB data (DIGU, USB-D, DATA-U, PKTUSB ...), else plain USB.
-    QString usb;
-    for (const QString &m : m_client->modulations())
-    {
-        if (RadioModes::isLsb(m))
-            continue;
-        if (RadioModes::kind(m) == RadioModes::Kind::Data)
-            return m;
-        if (usb.isEmpty() && RadioModes::kind(m) == RadioModes::Kind::Voice)
-            usb = m;
-    }
-    return usb.isEmpty() ? QStringLiteral("usb") : usb;
-}
-
 void MainWindow::ensureFtDataMode()
 {
-    if (!m_ft || !m_client->isReady() || !m_ft->setDataMode() || !m_ft->decoding()
-        || m_tabs->currentWidget() != m_ftPanel || m_ft->transmitting() || m_client->radioTransmitting())
+    // Warn (red bar on the tab, one pop-up, a log line) when FT8 / FT4 decodes with the radio in
+    // a mode it cannot use. The mode is not changed here: DIGU / DIGL make wfview pick Data 1,
+    // and which data mode carries the transmit audio is radio-specific.
+    QString warn;
+    const QString now = m_client->isReady() ? m_client->modulation() : QString();
+    if (m_ft && m_ft->setDataMode() && m_ft->decoding() && !now.isEmpty()
+        && (!RadioModes::carriesAudio(now) || RadioModes::isLsb(now)))
+        warn = tr("The radio is in %1: FT8 / FT4 needs USB or a USB data mode. Change it in wfview (or on the "
+                  "radio); this program does not change it for you.")
+                   .arg(now.toUpper());
+    m_ftPanel->setModeWarning(warn);
+    if (warn.isEmpty())
+    {
+        m_ftModeWarned.clear();
+        if (m_ftModeBox)
+            m_ftModeBox->close();
         return;
-    const QString now = m_client->modulation();
-    if (now.isEmpty() || (RadioModes::carriesAudio(now) && !RadioModes::isLsb(now)))
-        return;
-    if (m_ftModeSet.isValid() && m_ftModeSet.elapsed() < 5000)
-        return; // just asked: give the radio time to answer
-    m_ftModeSet.start();
-    const QString want = usbDataMode();
-    m_client->setModulation(want);
-    log(tr("FT8/FT4: the radio was in %1, put it in %2 (Options: Keep the radio in USB data mode).")
-            .arg(now.toUpper(), want.toUpper()));
+    }
+    if (m_ftModeWarned == now || m_tabs->currentWidget() != m_ftPanel)
+        return; // one pop-up per wrong mode
+    m_ftModeWarned = now;
+    log(tr("FT8/FT4: the radio is in %1, not USB or a data mode; nothing is decoded until it is changed.")
+            .arg(now.toUpper()));
+    if (m_ftModeBox)
+        m_ftModeBox->close();
+    auto *box = new QMessageBox(QMessageBox::Warning, tr("FT8 / FT4: wrong radio mode"), warn, QMessageBox::Ok, this);
+    box->setObjectName(QStringLiteral("ftModeBox"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setModal(false); // nothing waits on it; it closes itself once the mode is right
+    m_ftModeBox = box;
+    box->show();
 }
 
 void MainWindow::tuneRadio(qint64 hz, const QString &mode, const QString &why)

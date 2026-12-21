@@ -13,6 +13,8 @@
 
 class CallLookup;
 class QCheckBox;
+class QComboBox;
+class QTimer;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -23,6 +25,7 @@ struct Qso
 {
     QDateTime on, off; // UTC
     QString call, mode, submode, rstSent, rstRcvd, name, qth, grid, comment;
+    QString txPwr; // watts (ADIF TX_PWR), "" if not known
     qint64 freqHz = 0;
     QString myCall, myGrid;
 };
@@ -55,6 +58,11 @@ public slots:
     // Text received on the tab in use (not our own transmission): the report the other
     // station sends us ("UR RST 579", "5NN") goes in "RST rcvd".
     void receivedText(const QString &text);
+    // Transmit power for the log's Power box: the radio's output (wfview's tx_sensors) and
+    // whether it is transmitting. In "Radio average" the box shows the time average while
+    // transmitting since the last QSO was logged (or Clear).
+    void setTxPower(double watts);
+    void setRadioTransmitting(bool on);
 
 public:
     // Name / QTH / Grid filled from QRZ or HamQTH when a call is entered (blank fields only).
@@ -131,6 +139,17 @@ private:
     QLineEdit *m_grid = nullptr;
     QLineEdit *m_comment = nullptr;
     QLineEdit *m_myGrid = nullptr;
+    QLineEdit *m_power = nullptr;
+    QComboBox *m_powerMode = nullptr;
+    QTimer *m_powerTimer = nullptr;
+    double m_txPowerNow = 0.0, m_powerSum = 0.0;
+    qint64 m_powerSamples = 0;
+    bool m_radioTx = false;
+    QString m_powerAuto; // what the app last put in the box (anything else was typed)
+    void samplePower();
+    void resetPowerAverage();
+    void showPower();
+    QString powerText() const; // for the log
     QLabel *m_info = nullptr;
     QPushButton *m_log = nullptr;
     QTableWidget *m_table = nullptr;

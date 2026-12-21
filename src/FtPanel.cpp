@@ -1,12 +1,11 @@
 #include "FtPanel.h"
 
-#include "WsjtxColoursDialog.h"
-#include "WsjtxFiles.h"
-
 #include "TxLevelSlider.h"
 #include "TxTools.h"
 #include "UiStyle.h"
 #include "WaterfallWidget.h"
+#include "WsjtxColoursDialog.h"
+#include "WsjtxFiles.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -88,6 +87,13 @@ FtPanel::FtPanel(FtEngine *engine, QSettings *settings, QWidget *parent)
     m_libBanner->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_libBanner->setStyleSheet(QStringLiteral("QLabel { background-color: #5a1e1e; color: #ffe0e0; padding: 6px; }"));
     v->addWidget(m_libBanner);
+    m_modeBanner = new QLabel();
+    m_modeBanner->setObjectName(QStringLiteral("ftModeBanner"));
+    m_modeBanner->setWordWrap(true);
+    m_modeBanner->setStyleSheet(
+        QStringLiteral("QLabel { background-color: #8b1a1a; color: #ffffff; font-weight: bold; padding: 6px; }"));
+    m_modeBanner->hide();
+    v->addWidget(m_modeBanner);
     const auto showLibrary = [this]()
     {
         if (!m_e->libraryChecked())
@@ -661,6 +667,13 @@ void FtPanel::syncRange()
     m_wf->setRange(0.0, double(std::min(top, 5000)));
 }
 
+void FtPanel::setModeWarning(const QString &text)
+{
+    if (m_modeBanner->text() != text)
+        m_modeBanner->setText(text);
+    m_modeBanner->setVisible(!text.isEmpty());
+}
+
 void FtPanel::setWsjtx(WsjtxFiles *files)
 {
     m_wsjtx = files;
@@ -669,8 +682,8 @@ void FtPanel::setWsjtx(WsjtxFiles *files)
 
 void FtPanel::syncSettings()
 {
-    const QSignalBlocker b1(m_mode), b2(m_monitor), b3(m_depth), b4(m_ap), b5(m_txHz), b6(m_rxHz), b7(m_hold), bAa(m_autoAnswer),
-        b8(m_txFirst), b9(m_autoSeq), b10(m_myGrid);
+    const QSignalBlocker b1(m_mode), b2(m_monitor), b3(m_depth), b4(m_ap), b5(m_txHz), b6(m_rxHz), b7(m_hold),
+        bAa(m_autoAnswer), b8(m_txFirst), b9(m_autoSeq), b10(m_myGrid);
     m_mode->setCurrentIndex(m_e->mode() == ftx::Mode::FT4 ? 1 : 0);
     m_monitor->setChecked(m_e->decoding());
     m_depth->setCurrentIndex(std::max(0, m_depth->findData(m_e->depth())));
@@ -765,8 +778,8 @@ void FtPanel::syncSlot()
     }
 }
 
-void FtPanel::addRow(QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, int kind,
-                     const QColor &fg)
+void FtPanel::addRow(
+    QTableWidget *t, const QStringList &cells, const QColor &bg, const QVariant &data, int kind, const QColor &fg)
 {
     while (t->rowCount() >= kMaxRows)
         t->removeRow(0);
@@ -882,9 +895,12 @@ void FtPanel::addDecodes(qint64 slotMs, int mode, const QVector<FtDecode> &decod
         if (m_wsjtx)
         {
             // WSJT-X's highlighting: worked before for CQs, my call, in the order and colours set.
-            const WsjtxFiles::Info info
-                = m_wsjtx->classify(QString::fromStdString(m.from), QString::fromStdString(m.grid), m.cq, toMe,
-                                    m_e->dialHz(), mode == 1 ? QStringLiteral("FT4") : QStringLiteral("FT8"));
+            const WsjtxFiles::Info info = m_wsjtx->classify(QString::fromStdString(m.from),
+                                                            QString::fromStdString(m.grid),
+                                                            m.cq,
+                                                            toMe,
+                                                            m_e->dialHz(),
+                                                            mode == 1 ? QStringLiteral("FT4") : QStringLiteral("FT8"));
             if (info.colours.bg != wb::kNone)
                 bg = QColor(QRgb(info.colours.bg));
             else if (fromDx)
@@ -985,10 +1001,11 @@ void FtPanel::editOptions()
     logMode->setCurrentIndex(std::max(0, logMode->findData(m_e->logMode())));
     auto *clear = new QCheckBox(tr("Clear DX call and grid after logging"));
     clear->setChecked(m_e->clearDxAfterLog());
-    auto *dataMode = new QCheckBox(tr("Keep the radio in USB data mode while this tab decodes"));
+    auto *dataMode = new QCheckBox(tr("Warn when the radio is not in USB or a data mode"));
     dataMode->setObjectName(QStringLiteral("ftSetDataMode"));
-    dataMode->setToolTip(tr("If the radio is in AM, FM, CW, LSB ... while Monitor is on here, it is put back in "
-                            "USB data mode (plain USB if the radio has none), as WSJT-X does."));
+    dataMode->setToolTip(tr("If the radio is in AM, FM, CW, LSB ... while Monitor is on here, a red bar and a "
+                            "pop-up say so. The mode is not changed for you: set it in wfview (on many radios "
+                            "the data mode, Data 1/2/3, decides where the transmit audio comes from)."));
     dataMode->setChecked(m_e->setDataMode());
     f->addRow(rr73);
     f->addRow(skip);
