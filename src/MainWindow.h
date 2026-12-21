@@ -227,6 +227,9 @@ private:
     double m_snrHz = 0.0; // audio frequency it was measured at
     QElapsedTimer m_snrAge;
     QTimer m_stallTimer;
+    QElapsedTimer m_ftModeSet;
+    QString usbDataMode() const;
+    void ensureFtDataMode();
     QElapsedTimer m_stallClock, m_stallLogged;
     QLabel *m_snrLabel = nullptr; // live SNR of the signal on the tab in use
     QTimer m_snrShow;

@@ -985,12 +985,18 @@ void FtPanel::editOptions()
     logMode->setCurrentIndex(std::max(0, logMode->findData(m_e->logMode())));
     auto *clear = new QCheckBox(tr("Clear DX call and grid after logging"));
     clear->setChecked(m_e->clearDxAfterLog());
+    auto *dataMode = new QCheckBox(tr("Keep the radio in USB data mode while this tab decodes"));
+    dataMode->setObjectName(QStringLiteral("ftSetDataMode"));
+    dataMode->setToolTip(tr("If the radio is in AM, FM, CW, LSB ... while Monitor is on here, it is put back in "
+                            "USB data mode (plain USB if the radio has none), as WSJT-X does."));
+    dataMode->setChecked(m_e->setDataMode());
     f->addRow(rr73);
     f->addRow(skip);
     f->addRow(dclick);
     f->addRow(tr("Tx watchdog"), watch);
     f->addRow(tr("When a QSO ends"), logMode);
     f->addRow(clear);
+    f->addRow(dataMode);
     auto *note = new QLabel(tr("Decodes are also written to logs/ft-all.txt (like WSJT-X's ALL.TXT)."));
     note->setWordWrap(true);
     f->addRow(note);
@@ -1006,4 +1012,5 @@ void FtPanel::editOptions()
     m_e->setWatchdogMinutes(watch->value());
     m_e->setLogMode(logMode->currentData().toInt());
     m_e->setClearDxAfterLog(clear->isChecked());
+    m_e->setSetDataMode(dataMode->isChecked());
 }

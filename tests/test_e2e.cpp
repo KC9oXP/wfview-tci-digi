@@ -2917,6 +2917,49 @@ static void runFtBusyBand()
     }
 }
 
+// FT8 / FT4 needs USB: a radio left in AM while the tab decodes goes back to USB data mode.
+static void runFtDataMode()
+{
+    std::printf("\n=== 0.9.25: FT8/FT4 puts a radio left in AM back in USB data mode ===\n");
+    MockTciServer server;
+    server.listen();
+    QTemporaryDir tmp;
+    QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("TCI/Port"), server.port());
+    settings.setValue(QStringLiteral("TCI/ConnectOnStart"), true);
+    settings.setValue(QStringLiteral("Paths/Data"), tmp.filePath(QStringLiteral("data")));
+    settings.setValue(QStringLiteral("WSJTX/FirstRunDone"), true);
+    MainWindow w(&settings);
+    w.show();
+    auto *client = w.findChild<TciClient *>();
+    auto *ft = w.findChild<FtEngine *>();
+    auto *panel = w.findChild<FtPanel *>();
+    auto *tabs = w.findChild<QTabWidget *>();
+    CHECK(client && ft && panel && tabs);
+    if (!client || !ft || !panel || !tabs)
+        return;
+    CHECK(waitFor([&] { return client->isReady(); }, 5000));
+    tabs->setCurrentWidget(panel);
+    ft->setDecoding(true);
+    pump(300);
+    CHECK(ft->setDataMode()); // on by default
+    client->setModulation(QStringLiteral("am"));
+    CHECK(waitFor([&] { return server.lastMode.compare(QStringLiteral("digu"), Qt::CaseInsensitive) == 0
+                               && client->modulation() == QStringLiteral("DIGU"); },
+                  6000));
+    std::printf("  radio now %s\n", qPrintable(client->modulation()));
+    // Off: left alone.
+    ft->setSetDataMode(false);
+    client->setModulation(QStringLiteral("am"));
+    pump(3000);
+    CHECK(client->modulation() == QStringLiteral("AM"));
+    // On again, but Monitor off: left alone too.
+    ft->setSetDataMode(true);
+    ft->setDecoding(false);
+    pump(3000);
+    CHECK(client->modulation() == QStringLiteral("AM"));
+}
+
 static void runWsjtxFiles()
 {
     std::printf("\n=== 0.9.25: WSJT-X files, worked before, colours, auto answer ===\n");
@@ -3119,6 +3162,7 @@ int main(int argc, char *argv[])
     runFtPanel();
     runWsjtxFiles();
     runFtBusyBand();
+    runFtDataMode();
     runSstvRedecode();
     runWwv();
     runMemories();

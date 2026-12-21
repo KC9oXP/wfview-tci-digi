@@ -407,6 +407,9 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   first seconds of a transmission (a late decode, Now) is swapped in. Messages can be typed
   (free text: up to 13 characters; *Generate Std Msgs* puts the standard ones back). Enable Tx is
   always off when the program starts.
+- **USB data mode:** while the tab decodes, a radio left in AM, FM, CW, LSB ... is put back in
+  USB data mode (DIGU / USB-D / DATA-U, or plain USB if the radio has none), checked every period;
+  the log says when. *Options: Keep the radio in USB data mode* turns it off.
 - **Auto answer** (next to *Hold Tx Freq*): when *Enable Tx* is off and a station calls you, it
   is answered as if you had double-clicked its message, and Enable Tx goes on. A 73 or RRR, and
   the station you just logged (for 5 minutes), do not start a QSO.

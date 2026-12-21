@@ -9,18 +9,20 @@
 #include "CwPanel.h"
 #include "CwTxEngine.h"
 #include "FreqEdit.h"
+#include "FtEngine.h"
+#include "FtPanel.h"
+#include "GridTrackerLink.h"
 #include "HellEngine.h"
 #include "HellPanel.h"
-#include "LogUploader.h"
-#include "GridTrackerLink.h"
 #include "InputLevelMeter.h"
+#include "LogUploader.h"
 #include "MemoriesDialog.h"
+#include "Mt63Engine.h"
+#include "Mt63Panel.h"
 #include "NavtexEngine.h"
 #include "NavtexPanel.h"
 #include "OliviaEngine.h"
 #include "OliviaPanel.h"
-#include "Mt63Engine.h"
-#include "Mt63Panel.h"
 #include "PskEngine.h"
 #include "PskPanel.h"
 #include "PskReporter.h"
@@ -36,44 +38,43 @@
 #include "SquelchMeter.h"
 #include "SstvEngine.h"
 #include "SstvPanel.h"
-#include "FtEngine.h"
-#include "FtPanel.h"
-#include "WsjtxColoursDialog.h"
-#include "WsjtxFiles.h"
-#include "WsprEngine.h"
-#include "WsprNet.h"
-#include "WsprPanel.h"
 #include "TxPowerWatch.h"
 #include "TxTools.h"
+#include "UiLanguage.h"
 #include "UiStyle.h"
 #include "UpdateCheck.h"
 #include "WaterfallWidget.h"
 #include "WefaxEngine.h"
 #include "WefaxPanel.h"
+#include "WsjtxColoursDialog.h"
+#include "WsjtxFiles.h"
+#include "WsprEngine.h"
+#include "WsprNet.h"
+#include "WsprPanel.h"
 #include "WwvEngine.h"
 #include "WwvPanel.h"
 #include "modemtxsource.h"
 #include "rsidcore.h"
-#include "sidebandfix.h"
 #include "rttytxsource.h"
+#include "sidebandfix.h"
 #include "signalreport.h"
-#include "UiLanguage.h"
 
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
-#include <QCoreApplication>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDateTime>
-#include <QElapsedTimer>
-#include <QTimeZone>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
+#include <QDoubleSpinBox>
+#include <QElapsedTimer>
+#include <QEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -81,8 +82,8 @@
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
-#include <QLocale>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMap>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -97,18 +98,17 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSpinBox>
-#include <QDoubleSpinBox>
 #include <QStatusBar>
 #include <QStyleFactory>
-#include <QEvent>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTimeZone>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
-#include <functional>
 #include <cstdlib>
+#include <functional>
 
 #ifndef APP_VERSION
 #define APP_VERSION "0.0.0"
@@ -160,7 +160,9 @@ namespace
 class ReleaseWatcher : public QObject
 {
 public:
-    ReleaseWatcher(std::function<void()> fn, QObject *parent) : QObject(parent), m_fn(std::move(fn))
+    ReleaseWatcher(std::function<void()> fn, QObject *parent)
+        : QObject(parent)
+        , m_fn(std::move(fn))
     {
     }
 
@@ -395,6 +397,14 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     connect(m_qso, &QsoLogDock::qsoLogged, m_wsjtx, &WsjtxFiles::qsoLogged);
     m_ft->setWsjtxAllTxt(m_wsjtx->allTxtPath());
     QTimer::singleShot(0, m_wsjtx, &WsjtxFiles::reload);
+    // FT8 / FT4 needs USB audio: while the tab decodes, a radio left in AM, FM, CW, LSB ... is put
+    // back in USB data mode (checked each period, on the tab, Monitor and mode changes).
+    connect(m_ft, &FtEngine::slotChanged, this, [this]() { ensureFtDataMode(); });
+    connect(m_client,
+            &TciClient::modulationChanged,
+            this,
+            [this]() { QTimer::singleShot(1000, this, [this]() { ensureFtDataMode(); }); });
+    connect(m_tabs, &QTabWidget::currentChanged, this, [this]() { ensureFtDataMode(); });
     // Once, at the first start: found WSJT-X's files (use them?) or not (choose the folder?).
     if (!m_settings->value(QStringLiteral("WSJTX/FirstRunDone"), false).toBool())
         QTimer::singleShot(1500,
@@ -419,10 +429,10 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
             {
                 m_sstvReportDbm = m_client ? m_client->sMeterDbm() : std::nan("");
                 // The SNR is of the tab in use: only an SSTV one counts.
-                m_sstvReportSnr = (m_tabs->currentWidget() == m_sstvPanel && m_snrAge.isValid()
-                                   && m_snrAge.elapsed() < 10000)
-                                      ? m_snr
-                                      : std::nan("");
+                m_sstvReportSnr
+                    = (m_tabs->currentWidget() == m_sstvPanel && m_snrAge.isValid() && m_snrAge.elapsed() < 10000)
+                    ? m_snr
+                    : std::nan("");
             });
     addDockWidget(Qt::RightDockWidgetArea, m_qso);
     m_qso->hide();
@@ -751,8 +761,7 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     const qint64 built = startClock.elapsed();
     QTimer::singleShot(0,
                        this,
-                       [this, built, startClock]()
-                       {
+                       [this, built, startClock]() {
                            log(tr("Window built in %1 ms, on screen after %2 ms").arg(built).arg(startClock.elapsed()));
                        });
     // Stall watch: if the window is held up (nothing should do that), say so in the log, with
@@ -980,11 +989,10 @@ void MainWindow::buildMenus()
     auto *languageGroup = new QActionGroup(languageMenu);
     languageGroup->setExclusive(true);
 
-    const QString selectedLanguage =
-        m_settings->value(QStringLiteral("UI/Language"), QStringLiteral("system")).toString();
+    const QString selectedLanguage
+        = m_settings->value(QStringLiteral("UI/Language"), QStringLiteral("system")).toString();
 
-    auto addLanguageAction = [languageMenu, languageGroup, selectedLanguage](const QString &code,
-                                                                            const QString &label)
+    auto addLanguageAction = [languageMenu, languageGroup, selectedLanguage](const QString &code, const QString &label)
     {
         QAction *action = languageMenu->addAction(label);
         action->setCheckable(true);
@@ -998,41 +1006,42 @@ void MainWindow::buildMenus()
     for (const UiLanguage::Entry &e : UiLanguage::available())
         addLanguageAction(e.code, e.label);
 
-    connect(languageGroup, &QActionGroup::triggered, this, [this, languageGroup](QAction *action)
-    {
-        const QString newLanguage = action->data().toString();
-        const QString oldLanguage =
-            m_settings->value(QStringLiteral("UI/Language"), QStringLiteral("system")).toString();
-        if (newLanguage == oldLanguage)
-            return;
-
-        const QString description = newLanguage == QStringLiteral("system")
-                                        ? tr("the operating-system language")
-                                        : UiLanguage::displayName(newLanguage);
-
-        const auto answer = QMessageBox::question(
+    connect(languageGroup,
+            &QActionGroup::triggered,
             this,
-            tr("Change language"),
-            tr("Change the interface language to %1?\n\n"
-               "The setting will be saved now and will take effect the next time you start wfview TCI Digi.")
-                .arg(description),
-            QMessageBox::Yes | QMessageBox::No,
-            QMessageBox::Yes);
+            [this, languageGroup](QAction *action)
+            {
+                const QString newLanguage = action->data().toString();
+                const QString oldLanguage
+                    = m_settings->value(QStringLiteral("UI/Language"), QStringLiteral("system")).toString();
+                if (newLanguage == oldLanguage)
+                    return;
 
-        if (answer != QMessageBox::Yes)
-        {
-            for (QAction *item : languageGroup->actions())
-                item->setChecked(item->data().toString() == oldLanguage);
-            return;
-        }
+                const QString description = newLanguage == QStringLiteral("system")
+                    ? tr("the operating-system language")
+                    : UiLanguage::displayName(newLanguage);
 
-        m_settings->setValue(QStringLiteral("UI/Language"), newLanguage);
-        m_settings->sync();
-        QMessageBox::information(
-            this,
-            tr("Language"),
-            tr("Language setting saved. Restart wfview TCI Digi to apply it."));
-    });
+                const auto answer = QMessageBox::question(
+                    this,
+                    tr("Change language"),
+                    tr("Change the interface language to %1?\n\n"
+                       "The setting will be saved now and will take effect the next time you start wfview TCI Digi.")
+                        .arg(description),
+                    QMessageBox::Yes | QMessageBox::No,
+                    QMessageBox::Yes);
+
+                if (answer != QMessageBox::Yes)
+                {
+                    for (QAction *item : languageGroup->actions())
+                        item->setChecked(item->data().toString() == oldLanguage);
+                    return;
+                }
+
+                m_settings->setValue(QStringLiteral("UI/Language"), newLanguage);
+                m_settings->sync();
+                QMessageBox::information(
+                    this, tr("Language"), tr("Language setting saved. Restart wfview TCI Digi to apply it."));
+            });
 
     QAction *onStart = opts->addAction(tr("Connect on start"));
     onStart->setCheckable(true);
@@ -1093,9 +1102,8 @@ void MainWindow::buildMenus()
                 });
     }
     opts->addAction(tr("Memories..."), this, &MainWindow::showMemories);
-    opts->addAction(tr("GridTracker (live frequency and heard calls)..."),
-                    this,
-                    [this]() { m_gridTracker->editSettings(this); });
+    opts->addAction(
+        tr("GridTracker (live frequency and heard calls)..."), this, [this]() { m_gridTracker->editSettings(this); });
     opts->addAction(
         tr("Logging and uploads (GridTracker, QRZ, LoTW)..."), this, [this]() { m_uploader->editSettings(this); });
     opts->addAction(tr("Callsign lookup (QRZ / HamQTH)..."), this, &MainWindow::editCallLookup);
@@ -1165,7 +1173,8 @@ void MainWindow::buildMenus()
     rsidFix->setChecked(m_rsid->fixSideband());
     rsidFix->setToolTip(tr("Olivia, Contestia and MT63 are sent on upper sideband. When their ID is heard mirrored "
                            "because the radio is on LSB (e.g. DIGL on 80 m), switch the radio to the USB data mode "
-                           "and move the dial so the signal stays on the same audio frequency. The radio stays there afterwards. Off: only a note."));
+                           "and move the dial so the signal stays on the same audio frequency. The radio stays there "
+                           "afterwards. Off: only a note."));
     connect(rsidFix, &QAction::toggled, m_rsid, &RsidEngine::setFixSideband);
     connect(rsidOn, &QAction::toggled, rsidSwitch, &QAction::setEnabled);
     connect(rsidOn, &QAction::toggled, rsidBack, &QAction::setEnabled);
@@ -1464,13 +1473,11 @@ void MainWindow::editPowerAlarm()
     m_settings->setValue(QStringLiteral("Tx/PowerAlarmWatts"), watts->value());
     m_settings->setValue(QStringLiteral("Tx/PowerAlarmStop"), stop->isChecked());
     loadPowerAlarm();
-    statusBar()->showMessage(
-        enable->isChecked()
-            ? tr("TX output alarm below %1 W: %2.")
-                  .arg(watts->value(), 0, 'f', 1)
-                  .arg(stop->isChecked() ? tr("stops transmitting") : tr("warns"))
-            : tr("TX output alarm off."),
-        6000);
+    statusBar()->showMessage(enable->isChecked() ? tr("TX output alarm below %1 W: %2.")
+                                                       .arg(watts->value(), 0, 'f', 1)
+                                                       .arg(stop->isChecked() ? tr("stops transmitting") : tr("warns"))
+                                                 : tr("TX output alarm off."),
+                             6000);
 }
 
 void MainWindow::onNoPower(double maxW)
@@ -1583,12 +1590,10 @@ void MainWindow::onRadioInfo()
 void MainWindow::updateWwvRadio()
 {
     m_wwv->setRadio(m_client->isReady(), m_client->frequencyHz(), m_client->modulation(), m_client->device());
-    m_wspr->setRadio(m_client->isReady() ? m_client->frequencyHz() : 0,
-                     m_client->modulation(),
-                     m_client->radioTransmitting());
-    m_ft->setRadio(m_client->isReady() ? m_client->frequencyHz() : 0,
-                   m_client->modulation(),
-                   m_client->radioTransmitting());
+    m_wspr->setRadio(
+        m_client->isReady() ? m_client->frequencyHz() : 0, m_client->modulation(), m_client->radioTransmitting());
+    m_ft->setRadio(
+        m_client->isReady() ? m_client->frequencyHz() : 0, m_client->modulation(), m_client->radioTransmitting());
 }
 
 void MainWindow::onFrequency(qint64 hz)
@@ -1656,9 +1661,10 @@ void MainWindow::onRsid(int code, double centreHz, bool mirrored, int errors)
     }
     if (centreHz < ModemEngine::kMinHz || centreHz > ModemEngine::kMaxHz)
     {
-        statusBar()->showMessage(note + tr(" - outside %1-%2 Hz, not switched")
-                                            .arg(qRound(ModemEngine::kMinHz))
-                                            .arg(qRound(ModemEngine::kMaxHz)),
+        statusBar()->showMessage(note
+                                     + tr(" - outside %1-%2 Hz, not switched")
+                                           .arg(qRound(ModemEngine::kMinHz))
+                                           .arg(qRound(ModemEngine::kMaxHz)),
                                  15000);
         return;
     }
@@ -1799,6 +1805,39 @@ void MainWindow::checkRsidReturn()
     statusBar()->showMessage(tr("RSID: signal ended, back to %1.").arg(m_tabs->tabText(i)), 10000);
 }
 
+QString MainWindow::usbDataMode() const
+{
+    // The radio's own name for USB data (DIGU, USB-D, DATA-U, PKTUSB ...), else plain USB.
+    QString usb;
+    for (const QString &m : m_client->modulations())
+    {
+        if (RadioModes::isLsb(m))
+            continue;
+        if (RadioModes::kind(m) == RadioModes::Kind::Data)
+            return m;
+        if (usb.isEmpty() && RadioModes::kind(m) == RadioModes::Kind::Voice)
+            usb = m;
+    }
+    return usb.isEmpty() ? QStringLiteral("usb") : usb;
+}
+
+void MainWindow::ensureFtDataMode()
+{
+    if (!m_ft || !m_client->isReady() || !m_ft->setDataMode() || !m_ft->decoding()
+        || m_tabs->currentWidget() != m_ftPanel || m_ft->transmitting() || m_client->radioTransmitting())
+        return;
+    const QString now = m_client->modulation();
+    if (now.isEmpty() || (RadioModes::carriesAudio(now) && !RadioModes::isLsb(now)))
+        return;
+    if (m_ftModeSet.isValid() && m_ftModeSet.elapsed() < 5000)
+        return; // just asked: give the radio time to answer
+    m_ftModeSet.start();
+    const QString want = usbDataMode();
+    m_client->setModulation(want);
+    log(tr("FT8/FT4: the radio was in %1, put it in %2 (Options: Keep the radio in USB data mode).")
+            .arg(now.toUpper(), want.toUpper()));
+}
+
 void MainWindow::tuneRadio(qint64 hz, const QString &mode, const QString &why)
 {
     if (!m_client->isReady() || hz <= 0)
@@ -1809,26 +1848,23 @@ void MainWindow::tuneRadio(qint64 hz, const QString &mode, const QString &why)
         m_client->setModulation(mode);
     m_client->setFrequency(hz);
     log(tr("%1: radio to %2 Hz %3").arg(why, formatFreq(hz), mode));
-    QTimer::singleShot(1500,
-                       this,
-                       [this, hz, mode, why]()
-                       {
-                           if (!m_client->isReady())
-                               return;
-                           const bool modeOk = mode.isEmpty()
-                               || RadioModes::normalised(m_client->modulation()) == RadioModes::normalised(mode);
-                           if (m_client->frequencyHz() == hz && modeOk)
-                               return;
-                           log(tr("%1: radio reports %2 Hz %3, sending %4 Hz %5 again.")
-                                   .arg(why,
-                                        formatFreq(m_client->frequencyHz()),
-                                        m_client->modulation(),
-                                        formatFreq(hz),
-                                        mode));
-                           if (!modeOk)
-                               m_client->setModulation(mode);
-                           m_client->setFrequency(hz);
-                       });
+    QTimer::singleShot(
+        1500,
+        this,
+        [this, hz, mode, why]()
+        {
+            if (!m_client->isReady())
+                return;
+            const bool modeOk
+                = mode.isEmpty() || RadioModes::normalised(m_client->modulation()) == RadioModes::normalised(mode);
+            if (m_client->frequencyHz() == hz && modeOk)
+                return;
+            log(tr("%1: radio reports %2 Hz %3, sending %4 Hz %5 again.")
+                    .arg(why, formatFreq(m_client->frequencyHz()), m_client->modulation(), formatFreq(hz), mode));
+            if (!modeOk)
+                m_client->setModulation(mode);
+            m_client->setFrequency(hz);
+        });
 }
 
 void MainWindow::markActivity(QWidget *panel)
@@ -2561,7 +2597,7 @@ void MainWindow::arrangeTabs(const QStringList &order)
             continue;
         (w->property("tabTx").toBool() ? tx : rx) << w;
     }
-    const QList<QWidget *> target = tx + QList<QWidget *>{m_tabDivider} + rx;
+    const QList<QWidget *> target = tx + QList<QWidget *> {m_tabDivider} + rx;
 
     QWidget *current = m_tabs->currentWidget();
     m_arrangingTabs = true;
@@ -2600,8 +2636,8 @@ void MainWindow::syncPresetBox()
         const Preset &p = list.at(k);
         // same dial (10 Hz) and, if the preset sets one, the same sideband (USB also matches DIGU)
         const bool sbOk = p.sideband.isEmpty()
-                          || (p.sideband == QLatin1String("USB") ? !mode.startsWith(QLatin1String("L"))
-                                                                  : mode.startsWith(QLatin1String("L")));
+            || (p.sideband == QLatin1String("USB") ? !mode.startsWith(QLatin1String("L"))
+                                                   : mode.startsWith(QLatin1String("L")));
         if (hz > 0 && std::llabs(hz - p.hz) <= 10 && sbOk)
         {
             match = i;
@@ -2935,8 +2971,14 @@ void MainWindow::wsprSlotDecoded(const WsprSlot &s)
         if (call.isEmpty() || call.startsWith(QLatin1Char('<')))
             continue; // a Type 3 hash not known yet
         m_pskr->addSpot(call, p.rfHz, QStringLiteral("WSPR"));
-        m_gridTracker->wsprSpot(
-            s.slotMs, qRound(p.snr), p.dt, p.rfHz, int(std::lround(p.drift)), call, QString::fromStdString(p.grid), p.dbm);
+        m_gridTracker->wsprSpot(s.slotMs,
+                                qRound(p.snr),
+                                p.dt,
+                                p.rfHz,
+                                int(std::lround(p.drift)),
+                                call,
+                                QString::fromStdString(p.grid),
+                                p.dbm);
     }
     m_session->add(QStringLiteral("WSPR"), tr("WSPR"), text);
     markActivity(m_wsprPanel);
@@ -2975,13 +3017,13 @@ qint64 MainWindow::rfHz(double audioHz) const
 void MainWindow::feedPskr(const QString &tab, const QString &subMode, const QString &text, double audioHz)
 {
     // The QSO log's RST rcvd: text received on the tab in use (not our own).
-    const QWidget *panel = tab == QLatin1String("CW")       ? static_cast<QWidget *>(m_cwPanel)
-                           : tab == QLatin1String("RTTY")   ? static_cast<QWidget *>(m_rttyPanel)
-                           : tab == QLatin1String("PSK")    ? static_cast<QWidget *>(m_pskPanel)
-                           : tab == QLatin1String("Olivia") ? static_cast<QWidget *>(m_oliviaPanel)
-                           : tab == QLatin1String("MT63")   ? static_cast<QWidget *>(m_mt63Panel)
-                           : tab == QLatin1String("AMTOR")  ? static_cast<QWidget *>(m_amtorPanel)
-                                                            : nullptr;
+    const QWidget *panel = tab == QLatin1String("CW") ? static_cast<QWidget *>(m_cwPanel)
+        : tab == QLatin1String("RTTY")                ? static_cast<QWidget *>(m_rttyPanel)
+        : tab == QLatin1String("PSK")                 ? static_cast<QWidget *>(m_pskPanel)
+        : tab == QLatin1String("Olivia")              ? static_cast<QWidget *>(m_oliviaPanel)
+        : tab == QLatin1String("MT63")                ? static_cast<QWidget *>(m_mt63Panel)
+        : tab == QLatin1String("AMTOR")               ? static_cast<QWidget *>(m_amtorPanel)
+                                                      : nullptr;
     if (panel && m_tabs && m_tabs->currentWidget() == panel && !anyTransmitting() && !m_client->radioTransmitting()
         && !text.contains(QLatin1String("[TX]")))
         m_qso->receivedText(text);
@@ -3006,7 +3048,7 @@ void MainWindow::feedSpotters(const QString &stream, const QString &mode, const 
     {
         // The live SNR only if it was measured recently on this signal.
         const bool snrOk = !std::isnan(m_snr) && m_snrAge.isValid() && m_snrAge.elapsed() < 10000
-                           && std::abs(m_snrHz - audioHz) < 200;
+            && std::abs(m_snrHz - audioHz) < 200;
         m_gridTracker->feedText(stream, mode, text, audioHz, rf, snrOk ? m_snr : std::nan(""));
     }
 }
@@ -3162,8 +3204,13 @@ void MainWindow::wirePskReporter()
     connect(m_ft,
             &FtEngine::logRequested,
             this,
-            [this](const QString &call, const QString &grid, const QString &sent, const QString &rcvd,
-                   const QDateTime &start, const QString &mode, bool prompt)
+            [this](const QString &call,
+                   const QString &grid,
+                   const QString &sent,
+                   const QString &rcvd,
+                   const QDateTime &start,
+                   const QString &mode,
+                   bool prompt)
             {
                 Qso q;
                 q.call = call;
@@ -3210,10 +3257,14 @@ void MainWindow::wirePskReporter()
     // GridTracker gets the same call and grid.
     m_gridTracker->setMyCall(m_pskr->myCall());
     m_gridTracker->setMyGrid(m_pskr->myGrid());
-    connect(m_pskr, &PskReporter::statusChanged, this, [this]() {
-        m_gridTracker->setMyCall(m_pskr->myCall());
-        m_gridTracker->setMyGrid(m_pskr->myGrid());
-    });
+    connect(m_pskr,
+            &PskReporter::statusChanged,
+            this,
+            [this]()
+            {
+                m_gridTracker->setMyCall(m_pskr->myCall());
+                m_gridTracker->setMyGrid(m_pskr->myGrid());
+            });
 
     connect(m_pskr, &PskReporter::statusChanged, this, &MainWindow::updatePskrButton);
     connect(m_pskr, &PskReporter::message, this, &MainWindow::log);
@@ -3455,13 +3506,9 @@ void MainWindow::trackSnr(const QVector<float> &db, double hzPerBin)
     const double hz = currentAudioHz(&half);
     // RTTY: both mark and space must be there (the weaker one is measured).
     const double s = m_tabs->currentWidget() == m_rttyPanel
-                         ? sigrep::snrTwoToneDb(db.constData(),
-                                                int(db.size()),
-                                                hzPerBin,
-                                                double(m_rtty->markHz()),
-                                                double(m_rtty->spaceHz()),
-                                                40.0)
-                         : sigrep::snrDb(db.constData(), int(db.size()), hzPerBin, hz, half);
+        ? sigrep::snrTwoToneDb(
+              db.constData(), int(db.size()), hzPerBin, double(m_rtty->markHz()), double(m_rtty->spaceHz()), 40.0)
+        : sigrep::snrDb(db.constData(), int(db.size()), hzPerBin, hz, half);
     if (std::isnan(s))
         return;
     // A new signal frequency starts fresh rather than averaging two stations.
@@ -3586,9 +3633,7 @@ QsoLogDock::Measured MainWindow::measuredReport() const
         out.rst = QStringLiteral("%1%2%3").arg(r.r).arg(sDigit).arg(r.v);
         out.how = tr("RSV %1 from the %2 picture at %3Z: R%4 (%5 % of line syncs found), S%6 (%7), V%8 (picture "
                      "noise %9 of 255)")
-                      .arg(out.rst,
-                           QLatin1String(sstv::info(r.mode).name),
-                           r.at.toString(QStringLiteral("HH:mm")))
+                      .arg(out.rst, QLatin1String(sstv::info(r.mode).name), r.at.toString(QStringLiteral("HH:mm")))
                       .arg(r.r)
                       .arg(qRound(r.syncFraction * 100.0))
                       .arg(sDigit)
@@ -3611,8 +3656,8 @@ QsoLogDock::Measured MainWindow::measuredReport() const
         const double copy = psk::copyFromQuality(m.phaseQuality);
         const int rd = psk::rsqReadability(copy), sd = psk::rsqStrength(m_snr), qd = psk::rsqQuality(m);
         out.rst = QStringLiteral("%1%2%3").arg(rd).arg(sd).arg(qd);
-        const QString imd = m.imdBelowNoise ? tr("IMD better than %1 dB").arg(qRound(m.imdDb))
-                                            : tr("IMD %1 dB").arg(qRound(m.imdDb));
+        const QString imd
+            = m.imdBelowNoise ? tr("IMD better than %1 dB").arg(qRound(m.imdDb)) : tr("IMD %1 dB").arg(qRound(m.imdDb));
         out.how = tr("RSQ %1: R%2 (about %3 % copy, phase quality %4), S%5 (trace %6 dB over the noise), Q%7 (%8)")
                       .arg(out.rst)
                       .arg(rd)

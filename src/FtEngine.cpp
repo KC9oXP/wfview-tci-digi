@@ -341,6 +341,7 @@ void FtEngine::loadSettings(QSettings *s)
         m_carrierHz = std::clamp(s->value(QStringLiteral("TxHz"), 1500.0).toDouble(), kFtMinHz, kFtMaxHz);
         m_holdTx = s->value(QStringLiteral("HoldTxFreq"), true).toBool();
         m_autoAnswer = s->value(QStringLiteral("AutoAnswer"), false).toBool();
+        m_setDataMode = s->value(QStringLiteral("SetDataMode"), true).toBool();
         m_txFirst = s->value(QStringLiteral("TxFirst"), false).toBool();
         m_autoSeq = s->value(QStringLiteral("AutoSeq"), true).toBool();
         m_depth = std::clamp(s->value(QStringLiteral("Depth"), 3).toInt(), 1, 3);
@@ -414,6 +415,12 @@ void FtEngine::setHoldTxFreq(bool on)
     m_holdTx = on;
     save("HoldTxFreq", on);
     emit settingsChanged();
+}
+
+void FtEngine::setSetDataMode(bool on)
+{
+    m_setDataMode = on;
+    save("SetDataMode", on);
 }
 
 void FtEngine::setAutoAnswer(bool on)

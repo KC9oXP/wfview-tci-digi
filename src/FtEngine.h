@@ -148,6 +148,12 @@ public:
     {
         return m_dial;
     }
+    // Put the radio in USB data mode while decoding here (default on).
+    bool setDataMode() const
+    {
+        return m_setDataMode;
+    }
+    void setSetDataMode(bool on);
     bool autoAnswer() const
     {
         return m_autoAnswer;
@@ -362,6 +368,7 @@ private:
     double m_rxHz = 1500.0;
     bool m_holdTx = false;
     bool m_autoAnswer = false;
+    bool m_setDataMode = true;
     QString m_lastWorked; // call of the last QSO logged, and when
     qint64 m_lastWorkedMs = 0;
     bool maybeAutoAnswer(const QVector<FtDecode> &fresh);
