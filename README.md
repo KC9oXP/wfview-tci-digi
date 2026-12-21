@@ -1,12 +1,12 @@
 # wfview TCI Digi
 
 > [!WARNING]
-> **Alpha release: not fully developed and still very much in testing.**
+> **Beta release (1.0.0): it does a lot and works on the author's station, but it is still in testing.**
 > Expect bugs, rough edges and changes between versions. So far it has been used on one
 > station: an IC-7610 and an FT-991A, each with wfview v3. When you transmit, start into a
 > dummy load or at low power and keep an eye on the radio. Bug reports and test results
-> are welcome in the Issues tab. The WSPR tab (new in 0.9.17) has hardly been tested on the
-> air yet, and the FT8/FT4 tab (new in 0.9.25) not at all.
+> are welcome in the Issues tab. The FT8/FT4 tab (new in 1.0.0) has made QSOs on the air but
+> is the newest part, and the WSPR tab (0.9.17) has had little air time.
 
 **wfview TCI Digi** is a stand-alone digital-modes program for **wfview**. wfview runs
 the radio; this program connects to wfview's **TCI** server (Transceiver Control
