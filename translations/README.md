@@ -7,6 +7,10 @@ runtime catalogs).
 
 - `wfview_tci_digi_ja_JP.ts` — Japanese, by **JG3HLX** (partly done: about 210 of
   the 1,025 texts so far).
+- `wfview_tci_digi_de.ts` (German), `wfview_tci_digi_es.ts` (Spanish) — complete, but
+  **machine translated**: every entry is marked *unfinished* in Qt Linguist until a speaker
+  has checked it (they are used in the program all the same). When a file has been gone over,
+  take its code out of `kMachineTranslated` in `src/UiLanguage.cpp`.
 - English is the source language and is used whenever a translated entry or
   catalog is unavailable.
 
@@ -57,6 +61,15 @@ lrelease translations\wfview_tci_digi_ja_JP.ts `
 
 `tools/update-translations.sh` / `.ps1` run `lupdate` and then do the same for
 every catalog.
+
+## Check a catalog
+
+```sh
+python3 tools/check-translations.py
+```
+
+finds lost or changed placeholders (`%1`, `{CALL}`), HTML tags, line breaks and missing
+plural forms. GitHub runs it on every build.
 
 ## Add another language
 

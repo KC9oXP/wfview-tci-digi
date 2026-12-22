@@ -4,6 +4,7 @@
 //   test_e2e            run the tests (about 40 s, real time)
 //   test_e2e --serve N  only run the mock server on port N (to try the app without a radio)
 //   test_e2e --new      only the tests of the 0.4.0 / 0.4.1 additions
+//   test_e2e --lang FILE.qm --screens DIR  only render the windows, in that language
 //   test_e2e --screens DIR  also render the main window at several sizes to PNGs in DIR
 
 #include "AmtorEngine.h"
@@ -90,6 +91,7 @@
 #include <QTemporaryDir>
 #include <QTextCursor>
 #include <QTimer>
+#include <QTranslator>
 #include <QUdpSocket>
 #include <QUrlQuery>
 #include <QTimeZone>
@@ -3239,6 +3241,21 @@ int main(int argc, char *argv[])
         }
         std::printf("mock wfview TCI server on 127.0.0.1:%u (Ctrl+C to stop)\n", port);
         return app.exec();
+    }
+
+    // --lang FILE.qm --screens DIR: only render the windows, in that language (layout check).
+    const int lang = args.indexOf(QStringLiteral("--lang"));
+    if (lang >= 0)
+    {
+        QTranslator tr;
+        if (!tr.load(args.value(lang + 1)))
+        {
+            std::printf("cannot load %s\n", qPrintable(args.value(lang + 1)));
+            return 1;
+        }
+        app.installTranslator(&tr);
+        renderScreens(args.value(args.indexOf(QStringLiteral("--screens")) + 1, QStringLiteral(".")));
+        return 0; // the checks look for English texts; the pictures are the result
     }
 
     const bool onlyNew = args.contains(QStringLiteral("--new"));

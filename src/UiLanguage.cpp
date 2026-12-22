@@ -14,6 +14,10 @@ namespace
 {
 const QString kPrefix = QStringLiteral("wfview_tci_digi_");
 
+// Catalogs made by machine translation and not yet reviewed by a speaker of the language: marked in
+// the menu. Take a code out of this list once someone has gone over its .ts file.
+const QStringList kMachineTranslated = {QStringLiteral("de"), QStringLiteral("es")};
+
 QString besideExe()
 {
     return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("translations"));
@@ -117,8 +121,14 @@ QString displayName(const QString &code)
     if (isEnglish(code))
         return QStringLiteral("English");
     QString name = QLocale(code).nativeLanguageName();
+    if (code == QLatin1String("es"))
+        name = QStringLiteral("español"); // Qt says "español de España"; the catalog is for every country
     if (name.isEmpty())
         return code;
-    return name + QStringLiteral(" [") + code + QStringLiteral("]");
+    name += QStringLiteral(" [") + code + QStringLiteral("]");
+    // Not tr(): understandable whatever language the window is in now.
+    if (kMachineTranslated.contains(code))
+        name += QStringLiteral(" - machine translated");
+    return name;
 }
 } // namespace UiLanguage

@@ -14,6 +14,9 @@
 // The setting UI/Language is "system" (follow the OS locale, default), "en"
 // (English source strings) or a locale such as "ja_JP". It takes effect at the
 // next start.
+//
+// Machine-translated catalogs nobody has reviewed yet are marked in the menu (kMachineTranslated in
+// UiLanguage.cpp).
 
 #include <QList>
 #include <QString>

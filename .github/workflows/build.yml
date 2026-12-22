@@ -33,6 +33,8 @@ jobs:
           sudo apt-get install -y gfortran libfftw3-dev
           engine/wsjtx/build-ftx.sh "$PWD/ftx"
           ls -l ftx/*.so
+      - name: Translation catalogs (placeholders, tags, plurals)
+        run: python3 tools/check-translations.py
       - name: Qt-free unit tests
         run: |
           g++ -std=c++17 -O2 -Wall -Iengine tests/test_ftxqso.cpp -o test_ftxqso
@@ -157,7 +159,10 @@ jobs:
           QT_QPA_PLATFORM=offscreen timeout 30 ./"$out" --version
           # The translations are built into the program (lrelease + embed_translations).
           QT_QPA_PLATFORM=offscreen timeout 30 ./"$out" --list-languages | tee languages.txt
-          grep -q '^ja_JP ' languages.txt || { echo "Japanese translation missing from the build"; exit 1; }
+          for ts in translations/wfview_tci_digi_*.ts; do
+            code=$(basename "$ts" .ts); code=${code#wfview_tci_digi_}
+            grep -q "^$code " languages.txt || { echo "Translation $code missing from the build"; exit 1; }
+          done
           echo "APPIMAGE=$out" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
@@ -217,13 +222,16 @@ jobs:
           New-Item -ItemType Directory $out | Out-Null
           Copy-Item build\release\wfview-tci-digi.exe $out\
           Copy-Item ftx\*.dll $out\
-          # Qt's own Japanese texts (Yes / No ...) for the Japanese translation; add a
-          # language here when a new catalog is added to TRANSLATIONS.
-          windeployqt --release --translations ja --no-system-d3d-compiler --no-opengl-sw "$out\wfview-tci-digi.exe"
+          # Qt's own texts (Yes / No ...) for each translation; add a language here when a
+          # new catalog is added to TRANSLATIONS.
+          windeployqt --release --translations "de,es,ja" --no-system-d3d-compiler --no-opengl-sw "$out\wfview-tci-digi.exe"
           # The translations are built into the program (lrelease + embed_translations).
           $p = Start-Process -FilePath "$out\wfview-tci-digi.exe" -ArgumentList "--list-languages" -Wait -PassThru -NoNewWindow -RedirectStandardOutput languages.txt
           Get-Content languages.txt
-          if (-not (Select-String -Path languages.txt -Pattern '^ja_JP ' -Quiet)) { throw "Japanese translation missing from the build" }
+          foreach ($ts in Get-ChildItem translations\wfview_tci_digi_*.ts) {
+            $code = $ts.BaseName -replace '^wfview_tci_digi_', ''
+            if (-not (Select-String -Path languages.txt -Pattern "^$code " -Quiet)) { throw "Translation $code missing from the build" }
+          }
           Copy-Item README.md, LICENSE $out\
           Compress-Archive -Path "$out\*" -DestinationPath "$out.zip"
           "ZIP=$out.zip" | Out-File -FilePath $env:GITHUB_ENV -Append

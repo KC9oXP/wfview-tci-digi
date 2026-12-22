@@ -8,7 +8,7 @@ QT += widgets websockets network
 CONFIG += c++17
 CONFIG -= console
 
-VERSION = 1.0.0
+VERSION = 1.0.1
 DEFINES += APP_VERSION=\\\"$$VERSION\\\"
 
 win32 {
@@ -251,6 +251,8 @@ SOURCES += \
 # A .qm placed in a "translations" folder beside the executable is also picked
 # up (and wins over the built-in one of the same name). See translations/README.md.
 TRANSLATIONS += \
+    translations/wfview_tci_digi_de.ts \
+    translations/wfview_tci_digi_es.ts \
     translations/wfview_tci_digi_ja_JP.ts
 
 # lrelease ships with Qt (Qt Linguist tools). Without it the app still builds,
