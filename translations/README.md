@@ -7,10 +7,14 @@ runtime catalogs).
 
 - `wfview_tci_digi_ja_JP.ts` — Japanese, by **JG3HLX** (partly done: about 210 of
   the 1,025 texts so far).
-- `wfview_tci_digi_de.ts` (German), `wfview_tci_digi_es.ts` (Spanish) — complete, but
-  **machine translated**: every entry is marked *unfinished* in Qt Linguist until a speaker
+- **Machine translated**: every entry is marked *unfinished* in Qt Linguist until a speaker
   has checked it (they are used in the program all the same). When a file has been gone over,
   take its code out of `kMachineTranslated` in `src/UiLanguage.cpp`.
+  - Complete: `de` German, `es` Spanish, `fr` French, `it` Italian, `pt` Portuguese.
+  - All but about 180 long mouse-over texts: `cs` Czech, `da` Danish, `fi` Finnish,
+    `hu` Hungarian, `id` Indonesian, `ko` Korean, `nb` Norwegian (Bokmål), `nl` Dutch,
+    `pl` Polish, `ru` Russian, `sv` Swedish, `tr` Turkish, `uk` Ukrainian, `vi` Vietnamese,
+    `zh_CN` Chinese (simplified).
 - English is the source language and is used whenever a translated entry or
   catalog is unavailable.
 

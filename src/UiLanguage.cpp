@@ -16,7 +16,12 @@ const QString kPrefix = QStringLiteral("wfview_tci_digi_");
 
 // Catalogs made by machine translation and not yet reviewed by a speaker of the language: marked in
 // the menu. Take a code out of this list once someone has gone over its .ts file.
-const QStringList kMachineTranslated = {QStringLiteral("de"), QStringLiteral("es")};
+const QStringList kMachineTranslated = {
+    QStringLiteral("cs"), QStringLiteral("da"), QStringLiteral("de"), QStringLiteral("es"),
+    QStringLiteral("fi"), QStringLiteral("fr"), QStringLiteral("hu"), QStringLiteral("id"),
+    QStringLiteral("it"), QStringLiteral("ko"), QStringLiteral("nb"), QStringLiteral("nl"),
+    QStringLiteral("pl"), QStringLiteral("pt"), QStringLiteral("ru"), QStringLiteral("sv"),
+    QStringLiteral("tr"), QStringLiteral("uk"), QStringLiteral("vi"), QStringLiteral("zh_CN")};
 
 QString besideExe()
 {
@@ -106,6 +111,8 @@ QString install(QCoreApplication &app, const QSettings &settings)
     QStringList qtNames;
     for (const QString &c : candidates(code))
         qtNames << QStringLiteral("qtbase_") + c + QStringLiteral(".qm") << QStringLiteral("qt_") + c + QStringLiteral(".qm");
+    if (candidates(code).contains(QStringLiteral("pt")))
+        qtNames << QStringLiteral("qtbase_pt_BR.qm") << QStringLiteral("qt_pt_BR.qm"); // Qt has no plain "pt"
     if (loadFirst(qt, qtNames, qtDirs))
         app.installTranslator(qt);
     else

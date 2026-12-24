@@ -224,7 +224,7 @@ jobs:
           Copy-Item ftx\*.dll $out\
           # Qt's own texts (Yes / No ...) for each translation; add a language here when a
           # new catalog is added to TRANSLATIONS.
-          windeployqt --release --translations "de,es,ja" --no-system-d3d-compiler --no-opengl-sw "$out\wfview-tci-digi.exe"
+          windeployqt --release --translations "cs,da,de,es,fi,fr,hu,it,ja,ko,nl,pl,pt_BR,ru,tr,uk,zh_CN" --no-system-d3d-compiler --no-opengl-sw "$out\wfview-tci-digi.exe"
           # The translations are built into the program (lrelease + embed_translations).
           $p = Start-Process -FilePath "$out\wfview-tci-digi.exe" -ArgumentList "--list-languages" -Wait -PassThru -NoNewWindow -RedirectStandardOutput languages.txt
           Get-Content languages.txt

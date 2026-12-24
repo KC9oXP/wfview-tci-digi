@@ -62,8 +62,8 @@ Around the modes:
   classes, kept in an editable `memories.csv`; click one to tune the radio over TCI.
 - **Spotting:** PSK Reporter, WSPRnet and live data for GridTracker2 (each off until you
   turn it on).
-- **Updates and languages:** tells you when a new release is out; German and Spanish
-  (machine translated), Japanese (partial). Corrections and more languages welcome.
+- **Updates and languages:** tells you when a new release is out; 20 machine-translated
+  languages (Options > *Language*) and Japanese (partial). Corrections welcome.
 
 ## Quick start
 
@@ -810,9 +810,12 @@ logged QSO is always written to the ADIF file. Each one can also go, as soon as 
 - Options > *Language*: *System language* (default, follows Windows / Linux), *English*,
   or any translation the program has. The choice is saved and used from the next start
   (the window is not re-labelled while it is running, so nothing on the air is disturbed).
-- Translations so far: Japanese (JG3HLX), partly done; German and Spanish, complete but
-  **machine translated** and not yet checked by a speaker (marked so in the menu). Anything
-  not yet translated stays in English. If a text is wrong or odd, please open an issue with
+- Translations so far: Japanese (JG3HLX), partly done, and 20 **machine translated** ones, not
+  yet checked by a speaker (marked so in the menu). Complete: French, German, Italian,
+  Portuguese, Spanish. Everything on screen, with most mouse-over help still in English:
+  Chinese (simplified), Czech, Danish, Dutch, Finnish, Hungarian, Indonesian, Korean, Norwegian,
+  Polish, Russian, Swedish, Turkish, Ukrainian, Vietnamese. Anything not yet translated stays
+  in English. If a text is wrong or odd, please open an issue with
   the English and the better wording. They are built into the program. How to add or finish a language:
   [translations/README.md](translations/README.md).
 

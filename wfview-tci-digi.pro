@@ -251,9 +251,27 @@ SOURCES += \
 # A .qm placed in a "translations" folder beside the executable is also picked
 # up (and wins over the built-in one of the same name). See translations/README.md.
 TRANSLATIONS += \
+    translations/wfview_tci_digi_cs.ts \
+    translations/wfview_tci_digi_da.ts \
     translations/wfview_tci_digi_de.ts \
     translations/wfview_tci_digi_es.ts \
-    translations/wfview_tci_digi_ja_JP.ts
+    translations/wfview_tci_digi_fi.ts \
+    translations/wfview_tci_digi_fr.ts \
+    translations/wfview_tci_digi_hu.ts \
+    translations/wfview_tci_digi_id.ts \
+    translations/wfview_tci_digi_it.ts \
+    translations/wfview_tci_digi_ja_JP.ts \
+    translations/wfview_tci_digi_ko.ts \
+    translations/wfview_tci_digi_nb.ts \
+    translations/wfview_tci_digi_nl.ts \
+    translations/wfview_tci_digi_pl.ts \
+    translations/wfview_tci_digi_pt.ts \
+    translations/wfview_tci_digi_ru.ts \
+    translations/wfview_tci_digi_sv.ts \
+    translations/wfview_tci_digi_tr.ts \
+    translations/wfview_tci_digi_uk.ts \
+    translations/wfview_tci_digi_vi.ts \
+    translations/wfview_tci_digi_zh_CN.ts
 
 # lrelease ships with Qt (Qt Linguist tools). Without it the app still builds,
 # in English only.
