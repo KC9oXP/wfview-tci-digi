@@ -161,6 +161,13 @@ private:
     void editPowerAlarm();
     void onNoPower(double maxW);
     void showPowerAlarm(PowerAlarmState state);
+    // Options > SWR limits...: warn above one SWR, stop transmitting above another.
+    void loadSwrLimits();
+    void editSwrLimits();
+    void onSwrHigh(double swr, bool stop);
+    void showMeterState(); // the top bar's meter: red while ALC or SWR is too high
+    // Stops every transmission, and what would start the next one (FT8/FT4 Enable Tx, WSPR beacon).
+    void stopTransmitting(const QString &why);
     void buildLogDock();
     void buildMenus();
     void buildFileMenu();
@@ -274,6 +281,9 @@ private:
     TxPowerWatch *m_powerWatch = nullptr;
     bool m_powerAlarmStop = true; // stop transmitting (true) or only warn
     QPointer<QMessageBox> m_powerAlarmBox;
+    QPointer<QMessageBox> m_swrBox;
+    bool m_alcHot = false;
+    bool m_swrHot = false;
     SoundAlerts *m_alerts = nullptr; // Options > Sound alerts...
     bool m_wasReady = false; // connected to wfview and the radio known (for the connection-lost alert)
     void wireAlerts();

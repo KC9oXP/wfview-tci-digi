@@ -230,6 +230,7 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     m_powerWatch = new TxPowerWatch(this);
     m_powerWatch->setAlcLimit(m_settings->value(QStringLiteral("Tx/AlcWarn"), 1.0).toDouble());
     loadPowerAlarm();
+    loadSwrLimits();
 
     // TX audio comes from whichever mode is transmitting (only one can: see
     // onTransmitRequested). RTTY renders silence when idle.
@@ -636,13 +637,18 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
             this,
             [this](bool high)
             {
-                m_txMeter->setStyleSheet(high ? QStringLiteral("background-color: #b03a10; color: white;"
-                                                               " font-weight: bold; padding: 0 4px;")
-                                              : QString());
-                m_txMeter->setToolTip(high ? tr("ALC high: lower the TX level.")
-                                           : tr("Output power, ALC and SWR as wfview reports them while "
-                                                "transmitting."));
+                m_alcHot = high;
+                showMeterState();
             });
+    connect(m_powerWatch,
+            &TxPowerWatch::swrChanged,
+            this,
+            [this](bool high)
+            {
+                m_swrHot = high;
+                showMeterState();
+            });
+    connect(m_powerWatch, &TxPowerWatch::swrHigh, this, &MainWindow::onSwrHigh);
     connect(m_client, &TciClient::logLine, this, &MainWindow::log);
     connect(m_rtty, &RttyEngine::transmitRequested, this, [this](bool on) { onTransmitRequested(m_rtty, on); });
     for (ModemEngine *e : m_txEngines)
@@ -1122,6 +1128,7 @@ void MainWindow::buildMenus()
     opts->addAction(tr("Callsign lookup (QRZ / HamQTH)..."), this, &MainWindow::editCallLookup);
     opts->addAction(tr("ALC warning..."), this, &MainWindow::editAlcLimit);
     opts->addAction(tr("TX output alarm..."), this, &MainWindow::editPowerAlarm);
+    opts->addAction(tr("SWR limits..."), this, &MainWindow::editSwrLimits);
     opts->addAction(tr("Sound alerts..."), this, [this]() { m_alerts->editSettings(this); });
     opts->addAction(tr("Tune tone, CW ID and Auto TX level..."), this, [this]() { m_tools->editSettings(this); });
     opts->addAction(tr("PSK Reporter..."), this, &MainWindow::editPskReporter);
@@ -1531,7 +1538,7 @@ void MainWindow::onNoPower(double maxW)
             .arg(m_powerWatch->threshold(), 0, 'f', 1)
             .arg(stop ? tr(", transmitting stopped") : QString()));
     if (stop)
-        abortAllTx(tr("no output power"));
+        stopTransmitting(tr("no output power"));
     showPowerAlarm(stop || !anyTransmitting() ? (stop ? PowerAlarmState::Stopped : PowerAlarmState::Ended)
                                               : PowerAlarmState::Running);
 }
@@ -1597,7 +1604,7 @@ void MainWindow::showPowerAlarm(PowerAlarmState state)
                 {
                     m_powerAlarmState = PowerAlarmState::Stopped; // the box is closing: don't rebuild it
                     log(tr("TX output alarm: stopped by the user."));
-                    abortAllTx(tr("no output power"));
+                    stopTransmitting(tr("no output power"));
                 }
                 if (b == settingsBtn)
                     QTimer::singleShot(0, this, &MainWindow::editPowerAlarm);
@@ -1605,6 +1612,137 @@ void MainWindow::showPowerAlarm(PowerAlarmState state)
     mb->show();
     mb->raise();
     mb->activateWindow();
+}
+
+void MainWindow::stopTransmitting(const QString &why)
+{
+    // First what would key the radio again in the next period.
+    m_ft->haltTx();
+    m_wspr->setTxEnabled(false);
+    abortAllTx(why);
+}
+
+void MainWindow::showMeterState()
+{
+    m_txMeter->setStyleSheet(m_alcHot || m_swrHot ? QStringLiteral("background-color: #b03a10; color: white;"
+                                                                   " font-weight: bold; padding: 0 4px;")
+                                                  : QString());
+    m_txMeter->setToolTip(m_swrHot       ? tr("SWR high: check the antenna and the tuner.")
+                              : m_alcHot ? tr("ALC high: lower the TX level.")
+                                         : tr("Output power, ALC and SWR as wfview reports them while "
+                                              "transmitting."));
+}
+
+void MainWindow::loadSwrLimits()
+{
+    const auto limit = [this](const char *on, bool onDefault, const char *value, double valueDefault)
+    {
+        return m_settings->value(QLatin1String(on), onDefault).toBool()
+            ? std::max(1.1, m_settings->value(QLatin1String(value), valueDefault).toDouble())
+            : 0.0;
+    };
+    m_powerWatch->setSwrLimits(limit("Tx/SwrWarnOn", true, "Tx/SwrWarn", 2.0),
+                               limit("Tx/SwrStopOn", false, "Tx/SwrStop", 3.0));
+}
+
+void MainWindow::editSwrLimits()
+{
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("swrLimitsDialog"));
+    dlg.setWindowTitle(tr("SWR limits"));
+    auto *v = new QVBoxLayout(&dlg);
+    auto *intro = new QLabel(tr("Watches the SWR wfview reports while this program transmits. A limit counts when the SWR "
+                                "stays above it for about half a second."));
+    intro->setWordWrap(true);
+    v->addWidget(intro);
+    auto *f = new QFormLayout();
+    const auto row = [&](const QString &text, const char *name, bool on, double value)
+    {
+        auto *b = new QCheckBox(text);
+        b->setObjectName(QLatin1String(name) + QStringLiteral("On"));
+        b->setChecked(on);
+        auto *s = new QDoubleSpinBox();
+        s->setObjectName(QLatin1String(name));
+        s->setRange(1.1, 10.0);
+        s->setDecimals(1);
+        s->setSingleStep(0.1);
+        s->setValue(value);
+        s->setEnabled(on);
+        connect(b, &QCheckBox::toggled, s, &QWidget::setEnabled);
+        f->addRow(b, s);
+        return std::make_pair(b, s);
+    };
+    const auto warn = row(tr("Warn me above"),
+                          "swrWarn",
+                          m_settings->value(QStringLiteral("Tx/SwrWarnOn"), true).toBool(),
+                          m_settings->value(QStringLiteral("Tx/SwrWarn"), 2.0).toDouble());
+    const auto stop = row(tr("Stop transmitting above"),
+                          "swrStop",
+                          m_settings->value(QStringLiteral("Tx/SwrStopOn"), false).toBool(),
+                          m_settings->value(QStringLiteral("Tx/SwrStop"), 3.0).toDouble());
+    v->addLayout(f);
+    auto *what = new QLabel(tr("The warning turns the meter in the top bar red and shows a message in the status bar. The "
+                               "stop also turns off Enable Tx in the FT8/FT4 tab and the WSPR beacon, so nothing keys the "
+                               "radio again by itself. Options > Sound alerts has a sound for both. This does not "
+                               "replace the radio's own protection: the SWR arrives a moment late over the network, and "
+                               "how exact it is depends on the radio."));
+    what->setWordWrap(true);
+    v->addWidget(what);
+    const double last = m_powerWatch->lastPeakSwr();
+    auto *lastLbl = new QLabel(last > 0.0 ? tr("Highest SWR in your last transmission: %1").arg(last, 0, 'f', 1)
+                                          : tr("No SWR reading yet (wfview sends it while transmitting)."));
+    lastLbl->setWordWrap(true);
+    v->addWidget(lastLbl);
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    v->addWidget(bb);
+    // Tall enough for the wrapped texts at this width.
+    dlg.setMinimumSize(480, v->totalHeightForWidth(480));
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+    m_settings->setValue(QStringLiteral("Tx/SwrWarnOn"), warn.first->isChecked());
+    m_settings->setValue(QStringLiteral("Tx/SwrWarn"), warn.second->value());
+    m_settings->setValue(QStringLiteral("Tx/SwrStopOn"), stop.first->isChecked());
+    m_settings->setValue(QStringLiteral("Tx/SwrStop"), stop.second->value());
+    loadSwrLimits();
+}
+
+void MainWindow::onSwrHigh(double swr, bool stop)
+{
+    m_alerts->trigger(alerts::HighSwr);
+    if (!stop)
+    {
+        const QString t = tr("SWR is high: %1 (warning above %2). Check the antenna and the tuner.")
+                              .arg(swr, 0, 'f', 1)
+                              .arg(m_powerWatch->swrWarn(), 0, 'f', 1);
+        log(t);
+        statusBar()->showMessage(t, 15000);
+        return;
+    }
+    stopTransmitting(tr("high SWR"));
+    const QString t = tr("SWR %1 is above your stop limit of %2: transmitting was stopped.")
+                          .arg(swr, 0, 'f', 1)
+                          .arg(m_powerWatch->swrStop(), 0, 'f', 1);
+    log(t);
+    statusBar()->showMessage(t, 15000);
+    if (!m_swrBox)
+    {
+        m_swrBox = new QMessageBox(this);
+        m_swrBox->setObjectName(QStringLiteral("swrStopBox"));
+        m_swrBox->setAttribute(Qt::WA_DeleteOnClose);
+        m_swrBox->setIcon(QMessageBox::Warning);
+        m_swrBox->setWindowTitle(tr("High SWR"));
+        m_swrBox->setWindowModality(Qt::NonModal);
+        m_swrBox->setInformativeText(tr("Check the antenna, the feed line and the tuner before you transmit again. "
+                                        "FT8/FT4 Enable Tx and the WSPR beacon were turned off."));
+        m_swrBox->setDefaultButton(m_swrBox->addButton(QMessageBox::Ok));
+        QPushButton *limits = m_swrBox->addButton(tr("SWR limits..."), QMessageBox::ActionRole);
+        connect(limits, &QPushButton::clicked, this, [this]() { QTimer::singleShot(0, this, &MainWindow::editSwrLimits); });
+    }
+    m_swrBox->setText(t);
+    m_swrBox->show();
+    m_swrBox->raise();
 }
 
 void MainWindow::onRadioInfo()

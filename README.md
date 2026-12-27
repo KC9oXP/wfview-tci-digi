@@ -53,7 +53,8 @@ Around the modes:
 - **Try it without a radio:** play any WAV recording into the decoders.
 - **Screenshots** of the window or a waterfall with one key, stamped with call, time,
   frequency and mode.
-- **Transmit safety:** TX output alarm (no power out: stop or warn), TX time limit, ALC
+- **Transmit safety:** TX output alarm (no power out: stop or warn), SWR limits (warn, stop),
+  TX time limit, ALC
   warning, power/ALC/SWR in the top bar, watchdogs that drop PTT if anything stalls.
   *Auto TX level* sets the level from the ALC.
 - **Sound alerts** (all off until you tick them): a chime, a voice or Morse when someone calls you,
@@ -633,7 +634,7 @@ type and press Enter; Esc cancels.
 - **Sound alerts** (Options > *Sound alerts...*, everything off until ticked): for each alert tick a
   chime, a voice and / or Morse (played in that order): someone is calling you, a call you are watching
   for, SSTV picture starting / received, QSO logged, FT8/FT4 transmit stopped by the watchdog, no output
-  power (needs the TX output alarm), connection to wfview lost. The two call alerts also need the modes
+  power (needs the TX output alarm), high SWR (needs an SWR limit), connection to wfview lost. The two call alerts also need the modes
   ticked they are wanted in. The voice (a man or a woman, in English) says "Calling you", or with *Voice says
   the callsign in phonetics* ticked "Whiskey one Alpha Whiskey is calling you". *My own sounds...*
   takes your own WAV files (30 s at most) for any chime or voice, and a folder with your own voice for the
@@ -646,6 +647,10 @@ type and press Enter; Esc cancels.
   Alerts play on a sound device of this computer, never into the transmit audio; pictures and
   logged QSOs wait until you stop transmitting. Choose your speakers, not the radio's
   own USB sound device. Linux needs `paplay` or `aplay`.
+- **SWR limits** (Options > *SWR limits...*): warn above one SWR (on, 2.0) and stop transmitting above
+  another (off until ticked, 3.0), from the SWR wfview reports, once it has stayed above the limit for
+  about half a second. The warning turns the top bar's meter red; the stop also turns off FT8/FT4 Enable
+  Tx and the WSPR beacon. It does not replace the radio's own SWR protection.
 - **TX output alarm** (Options > *TX output alarm...*, on by default): 2.5 s after the
   radio keys for this program, if the highest output wfview reports is below the alarm
   level (default 1.0 W), the program either stops transmitting and tells you, or keeps

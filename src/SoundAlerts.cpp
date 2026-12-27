@@ -39,7 +39,7 @@ constexpr qint64 kStaleMs = 120000; // an alert held longer than this by a trans
 constexpr double kPi = 3.14159265358979323846;
 
 const char *const kEventKeys[alerts::EventCount]
-    = {"Calling", "Watched", "PictureStart", "PictureDone", "Logged", "TxStopped", "NoPower", "LinkLost"};
+    = {"Calling", "Watched", "PictureStart", "PictureDone", "Logged", "TxStopped", "NoPower", "LinkLost", "HighSwr"};
 
 // The samples of one of the built-in clips (24 kHz, 16-bit, mono WAV).
 QByteArray clip(const QString &name)
@@ -115,6 +115,8 @@ QString titleOf(Event e)
         return SoundAlerts::tr("No output power");
     case alerts::LinkLost:
         return SoundAlerts::tr("Connection to wfview lost");
+    case alerts::HighSwr:
+        return SoundAlerts::tr("High SWR");
     case alerts::EventCount:
         break;
     }

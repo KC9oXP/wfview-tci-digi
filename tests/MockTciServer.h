@@ -50,6 +50,7 @@ public:
     // Acts like a radio whose data mode listens to another input: keys up but
     // reports 0 W however loud the TX audio is.
     bool muteTx = false;
+    double swr = 1.1; // what the "antenna" gives
     // ALC follows the TX audio peak like a radio: none below alcKneeDb (dBFS), then
     // 0.08 per dB, read to one decimal. Off: a fixed 1.5.
     bool alcFromLevel = false;
@@ -75,6 +76,7 @@ private:
     bool m_streaming = false;
     QTimer m_timer;
     QTimer m_sensorTimer;
+    double m_lastSwr = -1.0;
     double m_lastAlc = -1.0; // last ALC sent (alcOnChangeOnly)
     double m_txRms = 0.0; // of the TX audio received since the last report
     quint64 m_txRmsN = 0;

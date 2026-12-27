@@ -70,6 +70,29 @@ public:
         return m_reports;
     }
 
+    // SWR limits for this program's transmissions; 0 = off. A reading has to stay above the limit
+    // for kSwrHoldMs: the meter settles in the first moment after keying, and a server may only
+    // send a reading when it changes.
+    static constexpr int kSwrHoldMs = 400;
+    double swrWarn() const
+    {
+        return m_swrWarn;
+    }
+    double swrStop() const
+    {
+        return m_swrStop;
+    }
+    void setSwrLimits(double warn, double stop)
+    {
+        m_swrWarn = warn;
+        m_swrStop = stop;
+    }
+    // Highest SWR of the last (or current) transmission of ours that lasted that long; 0 = none yet.
+    double lastPeakSwr() const
+    {
+        return m_peakSwr;
+    }
+
     // ALC above this (as the server reports it) for two reports in a row
     // counts as too hot; 0 = no warning.
     double alcLimit() const
@@ -99,9 +122,13 @@ signals:
     void powerSeen(); // output power reported during this transmission
     void alcHigh(double alc); // once per transmission of ours
     void alcChanged(bool high); // for colouring the meter
+    void swrHigh(double swr, bool stop); // each once per transmission of ours: warning, stop limit
+    void swrChanged(bool high); // above the lower of the two limits, for colouring the meter
 
 private:
     void check();
+    void checkSwr();
+    void setSwr(double swr);
 
     bool m_requested = false; // this program is asking for TX now
     bool m_ours = false; // the current transmission is this program's
@@ -121,4 +148,13 @@ private:
     bool m_alcWarned = false;
     bool m_alcHigh = false;
     double m_peakAlc = 0.0;
+    double m_swrWarn = 0.0;
+    double m_swrStop = 0.0;
+    double m_swr = 0.0; // the reading now; 0 = none that means anything (no power)
+    double m_peakSwr = 0.0;
+    QElapsedTimer m_warnSince, m_stopSince; // above the limit since
+    QTimer m_swrTimer;
+    bool m_swrWarned = false;
+    bool m_swrStopped = false;
+    bool m_swrHot = false;
 };
