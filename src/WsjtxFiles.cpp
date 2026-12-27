@@ -363,7 +363,8 @@ WsjtxFiles::Info WsjtxFiles::classify(
         const bool countryShown = i.colours.top != wb::Continent && i.colours.top != wb::ContinentBand
             && i.colours.top != wb::CQZone && i.colours.top != wb::CQZoneBand && i.colours.top != wb::ITUZone
             && i.colours.top != wb::ITUZoneBand;
-        const std::string state = m_data->states.lookup(grid.toStdString(), gs::isoFor(r.name));
+        const std::string state
+            = r.state.empty() ? m_data->states.lookup(grid.toStdString(), gs::isoFor(r.name)) : r.state;
         if (countryShown && !state.empty() && !i.append.isEmpty())
             i.append = QString::fromStdString(state) + QStringLiteral(", ") + i.append;
     }

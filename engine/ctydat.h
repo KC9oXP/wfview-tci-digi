@@ -31,6 +31,7 @@ struct Record
     std::string name, prefix, continent;
     int cqZone = 0, ituZone = 0;
     bool waeOnly = false;
+    std::string state; // from a "W1AW/8MI" suffix, else empty
 };
 
 inline std::string upper(std::string s)
@@ -67,6 +68,27 @@ inline std::string effectivePrefix(const std::string &callIn)
         || suffix == "QRP" || suffix == "FD" || suffix == "FF" || suffix == "AM" || suffix == "MM" || suffix == "LH"
         || suffix == "LT" || suffix == "LGT";
     return nonPrefix ? call.substr(0, slash) : suffix;
+}
+
+// US call district and CQ zone of a state ("MI" -> 8, 4); district -1 if it is not one.
+struct UsState
+{
+    int district = -1;
+    int cqZone = 0;
+};
+inline UsState usState(const std::string &s)
+{
+    static const std::unordered_map<std::string, UsState> t = {
+        {"CT", {1, 5}}, {"MA", {1, 5}}, {"ME", {1, 5}}, {"NH", {1, 5}}, {"RI", {1, 5}}, {"VT", {1, 5}}, {"NJ", {2, 5}},
+        {"NY", {2, 5}}, {"DC", {3, 5}}, {"DE", {3, 5}}, {"MD", {3, 5}}, {"PA", {3, 5}}, {"AL", {4, 4}}, {"FL", {4, 5}},
+        {"GA", {4, 5}}, {"KY", {4, 4}}, {"NC", {4, 5}}, {"SC", {4, 5}}, {"TN", {4, 4}}, {"VA", {4, 5}}, {"AR", {5, 4}},
+        {"LA", {5, 4}}, {"MS", {5, 4}}, {"NM", {5, 4}}, {"OK", {5, 4}}, {"TX", {5, 4}}, {"CA", {6, 3}}, {"HI", {6, 31}},
+        {"AK", {7, 1}}, {"AZ", {7, 3}}, {"ID", {7, 3}}, {"MT", {7, 4}}, {"NV", {7, 3}}, {"OR", {7, 3}}, {"UT", {7, 3}},
+        {"WA", {7, 3}}, {"WY", {7, 4}}, {"MI", {8, 4}}, {"OH", {8, 4}}, {"WV", {8, 5}}, {"IL", {9, 4}}, {"IN", {9, 4}},
+        {"WI", {9, 4}}, {"CO", {0, 4}}, {"IA", {0, 4}}, {"KS", {0, 4}}, {"MN", {0, 4}}, {"MO", {0, 4}}, {"ND", {0, 4}},
+        {"NE", {0, 4}}, {"SD", {0, 4}}};
+    const auto it = t.find(s);
+    return it == t.end() ? UsState() : it->second;
 }
 
 class Database
@@ -194,6 +216,8 @@ public:
             const auto it = m_prefixes.find(call);
             if (it != m_prefixes.end() && it->second.exact)
                 return make(it->second, call);
+            if (usSuffix(call, r))
+                return r;
         }
         while (!search.empty())
         {
@@ -256,6 +280,34 @@ private:
         int cq = 0, itu = 0;
         std::string continent;
     };
+    // Not in WSJT-X, which takes "W1AW/8MI" for Japan (8M) and "W1AW/5LA" for Liberia (5L):
+    // a US call with its district and state after the "/" is in that state, and a number of
+    // several digits (an anniversary, "/250") says nothing about the country. The state alone
+    // ("/PA" is also the Netherlands) only for W1AW, which does not go abroad.
+    bool usSuffix(const std::string &call, Record &r) const
+    {
+        const size_t slash = call.find('/');
+        const std::string base = call.substr(0, slash), suffix = call.substr(slash + 1);
+        if (suffix.size() >= 2 && suffix.find_first_not_of("0123456789") == std::string::npos)
+        {
+            r = lookup(base);
+            return r.found;
+        }
+        const bool withDistrict = suffix.size() == 3 && std::isdigit(static_cast<unsigned char>(suffix[0]));
+        if (!withDistrict && !(base == "W1AW" && suffix.size() == 2))
+            return false;
+        const std::string state = withDistrict ? suffix.substr(1) : suffix;
+        const UsState us = usState(state);
+        // Alaska is also signed with 0 (as KL0).
+        if (us.district < 0 || (withDistrict && suffix[0] - '0' != us.district && !(state == "AK" && suffix[0] == '0')))
+            return false;
+        if (lookup(base).prefix != "K")
+            return false;
+        r = lookup(state == "AK" ? "KL7" : state == "HI" ? "KH6" : "W" + std::to_string(us.district));
+        r.cqZone = us.cqZone;
+        r.state = state;
+        return r.found;
+    }
     static bool ends(const std::string &s, const std::string &t)
     {
         return s.size() >= t.size() && s.compare(s.size() - t.size(), t.size(), t) == 0;

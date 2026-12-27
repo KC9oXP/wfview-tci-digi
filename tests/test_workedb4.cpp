@@ -70,6 +70,28 @@ int main(int argc, char **argv)
     CHECK(r.found && r.name == "United States");
     r = db.lookup("KG4AB"); // 2x2... WSJT-X: size 5 counts as Guantanamo
     CHECK(r.found && r.name == "Guantanamo Bay");
+    // District and state after the "/" (W1AW/5LA is not in Liberia, W1AW/8MI not in Japan).
+    r = db.lookup("W1AW/8MI");
+    std::printf("  W1AW/8MI: %s, CQ zone %d, ITU zone %d\n", r.name.c_str(), r.cqZone, r.ituZone);
+    CHECK(r.name == "United States" && r.cqZone == 4 && r.state == "MI" && r.continent == "NA");
+    r = db.lookup("W1AW/5LA");
+    CHECK(r.name == "United States" && r.cqZone == 4 && r.state == "LA");
+    r = db.lookup("W1AW/PA");
+    CHECK(r.name == "United States" && r.cqZone == 5 && r.state == "PA");
+    CHECK(db.lookup("W1AW/7AK").name == "Alaska" && db.lookup("W1AW/6HI").name == "Hawaii");
+    CHECK(db.lookup("W1AW/250").name == "United States" && db.lookup("DL1ABC/70").name == "Fed. Rep. of Germany");
+    const char *suffixes[] = {"1CT", "1MA", "1ME", "1NH", "1RI", "1VT", "2NJ", "2NY", "3DE", "3MD", "3PA", "4AL",
+                              "4FL", "4GA", "4KY", "4NC", "4SC", "4TN", "4VA", "5AR", "5LA", "5MS", "5NM", "5OK",
+                              "5TX", "6CA", "7AZ", "7ID", "7MT", "7NV", "7OR", "7UT", "7WA", "7WY", "8MI", "8OH",
+                              "8WV", "9IL", "9IN", "9WI", "0CO", "0IA", "0KS", "0MN", "0MO", "0ND", "0NE", "0SD"};
+    int inUs = 0;
+    for (const char *s : suffixes)
+        inUs += db.lookup(std::string("W1AW/") + s).name == "United States";
+    CHECK(inUs == 48);
+    // Real prefixes after the "/" still count, and others' calls are not touched.
+    CHECK(db.lookup("K1ABC/3DA").name != "United States" && db.lookup("K1ABC/PA").name == "Netherlands");
+    CHECK(db.lookup("K1ABC/8J1").name == "Japan" && db.lookup("W1AW/KH6").name == "Hawaii");
+    CHECK(db.lookup("DL1ABC/5LA").name == "Liberia" && db.lookup("W1AW/PR").name == "Puerto Rico");
     CHECK(cty::effectivePrefix("PJ4/K1ABC") == "PJ4" && cty::effectivePrefix("K1ABC/QRP") == "K1ABC");
     CHECK(cty::Database::shortName("United States") == "U.S.A.");
     CHECK(cty::Database::shortName("Fed. Rep. of Germany") == "Germany");

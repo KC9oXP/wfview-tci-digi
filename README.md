@@ -449,6 +449,8 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   your call and your own transmissions, with the country (or the continent / zone that is new)
   after the message - for the US, Canada and Australia with the state / province the CQ's grid is
   in ("IN, U.S.A."; from Natural Earth boundaries, the area covering most of the grid square).
+  Unlike WSJT-X, a US call with its district and state after the "/" (W1AW/8MI, W1AW/5LA) counts as
+  that state, not as Japan or Liberia.
   *Colors...* has WSJT-X's list: tick what you want, change the order (the
   top one that applies wins), the background and text colours. The first time, your colours,
   *Highlight by mode* and LoTW days are taken from `WSJT-X.ini`; *Import from WSJT-X* and
