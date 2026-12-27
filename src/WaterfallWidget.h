@@ -43,6 +43,9 @@ public slots:
     void setRange(double minHz, double maxHz);
     // A second marker in red: the transmit frequency and width (FT8/FT4); width 0 = none.
     void setTxMarker(double hz, double bandwidthHz);
+    // Side-by-side bins of this width from firstHz up, each with a dot in the middle: a click on a dot
+    // emits binClicked with the bin's middle. Width 0 = none (FT8/FT4: best packing of signals).
+    void setBins(double firstHz, double widthHz, double lastHz);
     // Right-click emits rightClicked (the FT tab: Tx frequency); Ctrl+right-click then opens the menu.
     void setRightClickTunes(bool on)
     {
@@ -53,6 +56,11 @@ public slots:
 
 public:
     static constexpr int kHistRows = 2000;
+    // Middle of the bin whose dot is at this point of the widget; < 0: none.
+    double binDotAt(const QPointF &pos) const;
+    // Where that dot is drawn, for bin 0, 1, ... (for tests).
+    QPointF binDot(int index) const;
+    int binCount() const;
     int historyOffset() const
     {
         return m_offset;
@@ -60,6 +68,7 @@ public:
 
 signals:
     void clicked(double hz);
+    void binClicked(double centreHz);
     void rightClicked(double hz); // only with setRightClickTunes(true)
     void nudged(double hz);
     void saveRequested(); // context menu: save a picture
@@ -97,8 +106,11 @@ private:
     bool m_rightTunes = false;
     double m_txMarker = 0.0;
     double m_txBw = 0.0;
+    double m_binFirst = 0.0, m_binWidth = 0.0, m_binLast = 0.0;
+    bool m_binPressed = false; // the button went down on a dot: dragging does not tune
     double m_floor = -100.0; // slowly tracked noise floor, dB
     bool m_floorSet = false;
     int m_hoverX = -1;
+    QPointF m_hoverPos;
     QVector<QRgb> m_palette;
 };

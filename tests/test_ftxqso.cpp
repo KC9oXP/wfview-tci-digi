@@ -153,6 +153,61 @@ int main()
         CHECK(r.acted && d.dxCall() == "N0CALL" && d.nextTx() == 3 && d.reportRcvd() == "-11");
     }
 
+    std::printf("Two QSOs that end back to back (on the air 2026-12-27 16:30, K8USN was never offered)\n");
+    {
+        Qso q;
+        q.setMyCall("KC9OXP");
+        q.setMyGrid("EN71");
+        long long t = 1798389030000LL;
+        const auto rx = [&](const char *m, int snr, bool click)
+        {
+            q.nowMs = t += 7500;
+            return q.process(parse(m), snr, click);
+        };
+        const auto tx = [&]()
+        {
+            q.nowMs = t += 7500;
+            return q.txStarting(q.nextTx(), q.standard(q.nextTx()));
+        };
+        rx("KC9OXP K8USN EM90", -5, true);
+        CHECK(!tx()); // K8USN KC9OXP -05
+        const long long began = t;
+        rx("KC9OXP NE5RO +13", 3, true); // to another caller before K8USN's R+07
+        CHECK(q.dxCall() == "NE5RO" && q.reportRcvd() == "+13" && !tx()); // R+03
+        rx("KC9OXP NE5RO RR73", 0, false);
+        CHECK(q.standard(q.nextTx()) == "NE5RO KC9OXP 73" && tx()); // logged
+        q.markLogged();
+        q.callCq();
+        rx("KC9OXP K8USN R+07", -2, true);
+        CHECK(q.standard(q.nextTx()) == "K8USN KC9OXP RR73");
+        CHECK(q.dxGrid() == "EM90" && q.reportRcvd() == "+07" && q.reportSent() == -5); // what we sent, not -2
+        CHECK(tx()); // the fix: this one is offered too
+        const Qso::Station *s = q.station("K8USN");
+        CHECK(s && s->hasSent && s->rptSent == -5 && s->rptRcvd == "+07" && s->startMs == began);
+        q.markLogged();
+        q.callCq();
+        // They missed it and send R+07 again: one more RR73, which ends the transmitting, not a new QSO.
+        rx("KC9OXP K8USN R+07", -2, true);
+        CHECK(q.loggedThisQso() && tx() && !tx());
+        q.callCq();
+        // The same station again, a new QSO: offered again, with nothing left from the first one.
+        rx("KC9OXP K8USN EM90", -11, true);
+        CHECK(!q.loggedThisQso() && q.reportRcvd().empty() && q.reportSent() == -11);
+        // Changing station half-way in the exchange keeps the report just received.
+        Qso h;
+        h.setMyCall("KC9OXP");
+        h.process(parse("CQ W1AW FN31"), -3, true);
+        h.process(parse("KC9OXP N0CALL R-09"), -8, true);
+        CHECK(h.dxCall() == "N0CALL" && h.reportRcvd() == "R-09" && h.reportSent() == -8 && h.nextTx() == 4);
+        // A grid heard earlier fills in for a caller that sends only a report; too old: forgotten.
+        h.learnGrid("K2MKR", "FN20");
+        h.callCq();
+        h.process(parse("KC9OXP K2MKR -07"), 1, false);
+        CHECK(h.dxGrid() == "FN20");
+        q.nowMs = t + Qso::keepStationMs + 1;
+        CHECK(!q.station("NE5RO"));
+    }
+
     std::printf("Doubtful calls to us (a2)\n");
     {
         const long long t = 1798353600000LL, p = 15000;

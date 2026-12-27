@@ -2747,6 +2747,14 @@ void MainWindow::savePresets(const QString &tabKey, const QList<Preset> &list)
     m_settings->setValue(QStringLiteral("Presets/") + AppPaths::safe(tabKey), lines);
 }
 
+// "20 m FT4 14.080" -> "FT4"; empty if the name has neither mode in it.
+static QString presetFtMode(const QString &name)
+{
+    const QString n = name.toUpper();
+    const bool ft8 = n.contains(QLatin1String("FT8")), ft4 = n.contains(QLatin1String("FT4"));
+    return ft8 == ft4 ? QString() : ft8 ? QStringLiteral("FT8") : QStringLiteral("FT4");
+}
+
 void MainWindow::fillPresetBox()
 {
     if (!m_presetBox || !m_tabs)
@@ -2755,10 +2763,15 @@ void MainWindow::fillPresetBox()
     m_presetBox->clear();
     const QString key = currentTabKey();
     const QList<Preset> list = presets(key);
+    const QString ftMode = QString::fromLatin1(ftx::info(m_ft->mode()).name);
+    m_presetFtMode = int(m_ft->mode());
     m_presetBox->addItem(tr("Presets"), QString());
     for (int i = 0; i < list.size(); ++i)
     {
         const Preset &p = list.at(i);
+        // FT8/FT4: only those of the mode in use (one that names neither is always there).
+        if (key == QLatin1String("FT8/FT4") && !presetFtMode(p.name).isEmpty() && presetFtMode(p.name) != ftMode)
+            continue;
         m_presetBox->addItem(QStringLiteral("%1   %2 %3").arg(p.name, formatFreq(p.hz), p.sideband),
                              QStringLiteral("preset"));
         m_presetBox->setItemData(m_presetBox->count() - 1, i, Qt::UserRole + 1);
@@ -2938,7 +2951,7 @@ void MainWindow::addCurrentPreset()
         return;
     }
     bool ok = false;
-    const QString name = QInputDialog::getText(this,
+    QString name = QInputDialog::getText(this,
                                                tr("Add preset"),
                                                tr("Name for %1 Hz on the %2 tab:").arg(formatFreq(hz), currentTabKey()),
                                                QLineEdit::Normal,
@@ -2947,6 +2960,9 @@ void MainWindow::addCurrentPreset()
                              .trimmed();
     if (!ok || name.isEmpty())
         return;
+    // On the FT8/FT4 tab a preset belongs to the mode in use.
+    if (m_tabs->currentWidget() == m_ftPanel && !name.contains(QLatin1String("FT"), Qt::CaseInsensitive))
+        name += QLatin1Char(' ') + QString::fromLatin1(ftx::info(m_ft->mode()).name);
     QList<Preset> list = presets(currentTabKey());
     Preset p;
     p.name = name;
@@ -3206,6 +3222,38 @@ void MainWindow::wsprSlotDecoded(const WsprSlot &s)
     markActivity(m_wsprPanel);
 }
 
+Qso MainWindow::ftQso(const QString &call,
+                      const QString &grid,
+                      const QString &sent,
+                      const QString &rcvd,
+                      const QDateTime &start,
+                      const QString &mode) const
+{
+    Qso q;
+    q.call = call;
+    q.grid = ftx::isGrid(grid.toStdString()) ? grid : QString();
+    q.rstSent = sent;
+    q.rstRcvd = rcvd;
+    q.on = start;
+    q.off = QDateTime::currentDateTimeUtc();
+    if (mode == QLatin1String("FT4"))
+    {
+        q.mode = QStringLiteral("MFSK");
+        q.submode = QStringLiteral("FT4");
+    }
+    else
+        q.mode = QStringLiteral("FT8");
+    // As WSJT-X: the dial frequency plus the Tx audio frequency.
+    q.freqHz = m_client->isReady() ? m_client->frequencyHz() + qRound64(m_ft->txHz()) : 0;
+    // The comment WSJT-X writes, so QRZ / LoTW / other loggers show the same: "FT8 Sent: -15 Rcvd: -02".
+    q.comment = mode;
+    if (!sent.isEmpty())
+        q.comment += QStringLiteral(" Sent: ") + sent;
+    if (!rcvd.isEmpty())
+        q.comment += QStringLiteral(" Rcvd: ") + rcvd;
+    return q;
+}
+
 void MainWindow::ftDecoded(qint64 slotMs, int mode, const QVector<FtDecode> &decodes)
 {
     const qint64 dial = m_client->isReady() ? m_client->frequencyHz() : 0;
@@ -3441,28 +3489,40 @@ void MainWindow::wirePskReporter()
                    const QString &mode,
                    bool prompt)
             {
-                Qso q;
-                q.call = call;
-                q.grid = ftx::isGrid(grid.toStdString()) ? grid : QString();
-                q.rstSent = sent;
-                q.rstRcvd = rcvd;
-                q.on = start;
-                q.off = QDateTime::currentDateTimeUtc();
-                if (mode == QLatin1String("FT4"))
-                {
-                    q.mode = QStringLiteral("MFSK");
-                    q.submode = QStringLiteral("FT4");
-                }
-                else
-                    q.mode = QStringLiteral("FT8");
-                // As WSJT-X: the dial frequency plus the Tx audio frequency.
-                q.freqHz = m_client->isReady() ? m_client->frequencyHz() + qRound64(m_ft->txHz()) : 0;
-                // The comment WSJT-X writes, so QRZ / LoTW / other loggers show the same: "FT8 Sent: -15 Rcvd: -02".
-                q.comment = rcvd.isEmpty() ? QStringLiteral("%1 Sent: %2").arg(mode, sent)
-                                           : QStringLiteral("%1 Sent: %2 Rcvd: %3").arg(mode, sent, rcvd);
+                const Qso q = ftQso(call, grid, sent, rcvd, start, mode);
                 // Asked while the transmission goes on (the dialog does not stop the slot clock).
                 const bool done = m_qso->logExternal(q, prompt, this);
-                m_ft->qsoLogged(done);
+                m_ft->qsoLogged(call, done);
+            },
+            // Queued: the engine finishes what it was doing (Enable Tx off, back to CQ) before the question.
+            Qt::QueuedConnection);
+    // Log QSO in the QSO log on this tab: with the reports, grid and frequency of the FT8 / FT4 QSO.
+    m_qso->setQsoDetails(
+        [this](const QString &call, Qso &q)
+        {
+            QString grid, sent, rcvd;
+            QDateTime start;
+            if (m_tabs->currentWidget() != m_ftPanel || !m_ft->qsoDetails(call, grid, sent, rcvd, start))
+                return false;
+            q = ftQso(call, grid, sent, rcvd, start, QString::fromLatin1(ftx::info(m_ft->mode()).name));
+            return true;
+        });
+    connect(m_qso,
+            &QsoLogDock::qsoLogged,
+            m_ft,
+            [this](const Qso &q)
+            {
+                if (q.mode == QLatin1String("FT8") || q.submode == QLatin1String("FT4"))
+                    m_ft->loggedByHand(q.call);
+            });
+    // The Presets box lists the mode in use only.
+    connect(m_ft,
+            &ModemEngine::settingsChanged,
+            this,
+            [this]()
+            {
+                if (m_presetFtMode != int(m_ft->mode()) && m_tabs->currentWidget() == m_ftPanel)
+                    fillPresetBox();
             });
     connect(m_ft,
             &FtEngine::libraryStateChanged,

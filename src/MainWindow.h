@@ -227,6 +227,14 @@ private:
     void updateWwvRadio();
     void wsprSlotDecoded(const WsprSlot &s);
     void ftDecoded(qint64 slotMs, int mode, const QVector<FtDecode> &decodes);
+    // An FT8 / FT4 QSO as it goes into the log.
+    Qso ftQso(const QString &call,
+              const QString &grid,
+              const QString &sent,
+              const QString &rcvd,
+              const QDateTime &start,
+              const QString &mode) const;
+    int m_presetFtMode = -1; // the FT mode the Presets box was filled for
     AmtorEngine *m_amtor = nullptr;
     AmtorPanel *m_amtorPanel = nullptr;
     FtEngine *m_ft = nullptr; // FT8 / FT4 (WSJT-X's decoder)

@@ -3054,6 +3054,166 @@ static void runFtBusyBand()
     }
 }
 
+// 1.0.4: every finished QSO is offered for the log, with its own details; Log QSO in the QSO log uses
+// them too; the Presets box lists the mode in use; the waterfall's bins.
+static void runFtLogPresetsBins()
+{
+    std::printf("\n=== 1.0.4: FT log prompt, Log QSO, presets per mode, bins ===\n");
+    MockTciServer server;
+    server.listen();
+    QTemporaryDir tmp;
+    QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("Station/MyCall"), QStringLiteral("KC9OXP"));
+    settings.setValue(QStringLiteral("Station/MyGrid"), QStringLiteral("EN71ar"));
+    settings.setValue(QStringLiteral("TCI/Port"), server.port());
+    settings.setValue(QStringLiteral("TCI/ConnectOnStart"), true);
+    settings.setValue(QStringLiteral("Paths/Data"), tmp.filePath(QStringLiteral("data")));
+    settings.setValue(QStringLiteral("WSJTX/FirstRunDone"), true);
+    settings.setValue(QStringLiteral("FT/Mode"), QStringLiteral("FT4"));
+    MainWindow w(&settings);
+    w.resize(1300, 850);
+    w.show();
+    auto *client = w.findChild<TciClient *>();
+    auto *ft = w.findChild<FtEngine *>();
+    auto *panel = w.findChild<FtPanel *>();
+    auto *tabs = w.findChild<QTabWidget *>();
+    auto *dock = w.findChild<QsoLogDock *>();
+    CHECK(client && ft && panel && tabs && dock);
+    if (!client || !ft || !panel || !tabs || !dock)
+        return;
+    CHECK(waitFor([&] { return client->isReady(); }, 5000));
+    tabs->setCurrentWidget(panel);
+    client->setFrequency(14080000);
+    CHECK(waitFor([&] { return client->frequencyHz() == 14080000; }, 3000));
+
+    // ---- presets
+    QComboBox *box = nullptr;
+    for (QComboBox *b : w.findChildren<QComboBox *>())
+        if (b->itemText(0) == QStringLiteral("Presets"))
+            box = b;
+    CHECK(box);
+    const auto count = [&](const char *t)
+    {
+        int n = 0;
+        for (int i = 0; box && i < box->count(); ++i)
+            n += box->itemText(i).contains(QLatin1String(t)) ? 1 : 0;
+        return n;
+    };
+    std::printf("  FT4: %d FT4, %d FT8 presets\n", count("FT4"), count("FT8"));
+    CHECK(count("FT4") == 8 && count("FT8") == 0);
+    CHECK(box && box->currentText().contains(QStringLiteral("20 m FT4")));
+    ft->setMode(ftx::Mode::FT8);
+    CHECK(count("FT8") == 11 && count("FT4") == 0);
+    ft->setMode(ftx::Mode::FT4);
+    CHECK(count("FT4") == 8 && count("FT8") == 0);
+    // Choosing from the shorter list still goes to the right one.
+    const int i40 = box ? box->findText(QStringLiteral("40 m FT4"), Qt::MatchContains) : -1;
+    if (i40 > 0)
+        emit box->activated(i40);
+    CHECK(waitFor([&] { return client->frequencyHz() == 7047500; }, 3000));
+    client->setFrequency(14080000);
+    CHECK(waitFor([&] { return client->frequencyHz() == 14080000; }, 3000));
+
+    // ---- bins
+    WaterfallWidget *wf = panel->waterfall();
+    auto *bins = panel->findChild<QCheckBox *>(QStringLiteral("ftBins"));
+    CHECK(bins && bins->isChecked());
+    const auto press = [&](const QPointF &at)
+    {
+        QMouseEvent down(QEvent::MouseButtonPress, at, wf->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(wf, &down);
+        const QPointF near = at + QPointF(3, 1); // a small slip while clicking
+        QMouseEvent move(QEvent::MouseMove, near, wf->mapToGlobal(near), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(wf, &move);
+    };
+    const double rx0 = ft->rxHz();
+    for (const auto m : {ftx::Mode::FT4, ftx::Mode::FT8})
+    {
+        ft->setMode(m);
+        const double wide = ftx::info(m).widthHz;
+        CHECK(wf->binCount() == int((wf->maxHz() - 200.0) / wide + 1e-6));
+        press(wf->binDot(9));
+        const double middle = 200.0 + 9.5 * wide;
+        std::printf("  %s: %d bins of %.1f Hz; dot 10 at %.1f Hz -> Tx %.0f, middle %.1f\n",
+                    ftx::info(m).name, wf->binCount(), wide, middle, ft->txHz(), ft->txHz() + ftx::centreOffsetHz(m));
+        CHECK(std::fabs(ft->txHz() + ftx::centreOffsetHz(m) - middle) <= 0.51);
+        CHECK(ft->rxHz() == rx0); // Rx stays, also when the mouse slips
+    }
+    const double tx1 = ft->txHz();
+    press(wf->binDot(20) + QPointF(0, 40)); // below the dots: Rx as before
+    CHECK(ft->txHz() == tx1 && ft->rxHz() != rx0);
+    if (bins)
+        bins->setChecked(false);
+    CHECK(wf->binCount() == 0 && !settings.value(QStringLiteral("FT/Bins")).toBool());
+    if (bins)
+        bins->setChecked(true);
+
+    // ---- K8USN calls, we answer; then its QSO is logged with the QSO log's own button
+    ft->setMode(ftx::Mode::FT4);
+    ft->setTxHz(2327);
+    const qint64 slot = ftx::slotStart(ftx::Mode::FT4, QDateTime::currentMSecsSinceEpoch()) - 7500;
+    const auto dec = [&](const char *msg, int snr)
+    {
+        FtDecode d;
+        d.slotMs = slot;
+        d.mode = 1;
+        d.snr = snr;
+        d.freq = 856;
+        d.msg = QLatin1String(msg);
+        return d;
+    };
+    CHECK(ft->answer(dec("KC9OXP K8USN EM90", -5), false));
+    ft->setTxEnabled(false);
+    CHECK(ft->answer(dec("KC9OXP K8USN R+07", -2), false));
+    ft->setTxEnabled(false);
+    pump(100);
+    const auto readLog = [&]()
+    {
+        QFile f(dock->logPath());
+        f.open(QIODevice::ReadOnly);
+        return QString::fromUtf8(f.readAll());
+    };
+    dock->setCall(QStringLiteral("K8USN"));
+    for (QPushButton *b : dock->findChildren<QPushButton *>())
+        if (b->text() == QStringLiteral("Log QSO"))
+            b->click();
+    QString log = readLog().section(QLatin1Char('\n'), -2);
+    std::printf("  %s\n", qPrintable(log));
+    CHECK(log.contains(QStringLiteral("K8USN")) && log.contains(QStringLiteral("EM90")));
+    CHECK(log.contains(QStringLiteral("FT4 Sent: -05 Rcvd: +07")));
+    CHECK(log.contains(QStringLiteral("<RST_RCVD:3>+07")) && !log.contains(QStringLiteral(">59")));
+    CHECK(log.contains(QStringLiteral("14.082327")) && log.contains(QStringLiteral("FT4")));
+
+    // ---- the prompt: the next QSO begins while it is open, and is not disturbed by the answer
+    ft->setDx(QStringLiteral("NE5RO"), QStringLiteral("EL29"));
+    int asked = 0;
+    bool open = false;
+    QTimer::singleShot(200,
+                       &w,
+                       [&]()
+                       {
+                           auto *q = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                           open = q != nullptr;
+                           if (!q)
+                               return;
+                           ++asked;
+                           CHECK(q->text().contains(QStringLiteral("NE5RO")));
+                           ft->answer(dec("KC9OXP W5NEW EM12", -7), false);
+                           q->button(QMessageBox::Yes)->click();
+                       });
+    ft->logQsoNow();
+    CHECK(asked == 0); // the engine is not held up by the question
+    pump(800);
+    CHECK(open && asked == 1);
+    CHECK(readLog().contains(QStringLiteral("NE5RO")));
+    CHECK(ft->dxCall() == QStringLiteral("W5NEW") && ft->dxGrid() == QStringLiteral("EM12") && ft->txEnabled()
+          && ft->nextTx() == 2);
+    ft->haltTx();
+    press(wf->binDot(20));
+    if (g_alertShots.size())
+        w.grab().save(QDir(g_alertShots).filePath(QStringLiteral("ft-bins.png")));
+}
+
 // FT8 / FT4 needs USB: a radio in AM while the tab decodes gets a red bar and one pop-up; the mode
 // is left for the user to change (DIGU would make wfview pick Data 1).
 static void runFtDataMode()
@@ -4010,6 +4170,7 @@ int main(int argc, char *argv[])
     runWsjtxFiles();
     runFtBusyBand();
     runFtDataMode();
+    runFtLogPresetsBins();
     runQsoPower();
     runSoundAlerts();
     runSstvRedecode();

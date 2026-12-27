@@ -205,6 +205,40 @@ void WaterfallWidget::setTxMarker(double hz, double bandwidthHz)
     update();
 }
 
+void WaterfallWidget::setBins(double firstHz, double widthHz, double lastHz)
+{
+    if (firstHz == m_binFirst && widthHz == m_binWidth && lastHz == m_binLast)
+        return;
+    m_binFirst = firstHz;
+    m_binWidth = widthHz;
+    m_binLast = lastHz;
+    update();
+}
+
+int WaterfallWidget::binCount() const
+{
+    if (m_binWidth <= 0.0)
+        return 0;
+    return std::max(0, int(std::floor((std::min(m_binLast, m_maxHz) - m_binFirst) / m_binWidth + 1e-6)));
+}
+
+QPointF WaterfallWidget::binDot(int index) const
+{
+    return QPointF(hzToX(m_binFirst + (index + 0.5) * m_binWidth), scaleHeight() + 11);
+}
+
+double WaterfallWidget::binDotAt(const QPointF &pos) const
+{
+    const int n = binCount();
+    if (n == 0)
+        return -1.0;
+    const int i = int(std::floor((xToHz(pos.x()) - m_binFirst) / m_binWidth));
+    if (i < 0 || i >= n)
+        return -1.0;
+    const QPointF d = binDot(i) - pos;
+    return std::fabs(d.x()) <= 6.0 && std::fabs(d.y()) <= 7.0 ? m_binFirst + (i + 0.5) * m_binWidth : -1.0;
+}
+
 void WaterfallWidget::setTransmitting(bool on)
 {
     if (on == m_tx)
@@ -271,6 +305,18 @@ void WaterfallWidget::paintEvent(QPaintEvent *)
         }
     }
 
+    // bins: outlines, faint so that the signals stay readable
+    const int bins = binCount();
+    if (bins > 0)
+    {
+        p.setPen(QPen(QColor(255, 255, 255, 80), 1));
+        for (int i = 0; i <= bins; ++i)
+        {
+            const int x = int(hzToX(m_binFirst + i * m_binWidth));
+            p.drawLine(x, sh, x, height());
+        }
+    }
+
     // transmit marker (FT8/FT4), red
     if (m_txBw > 0.0)
     {
@@ -302,6 +348,26 @@ void WaterfallWidget::paintEvent(QPaintEvent *)
     p.setBrush(mc);
     p.drawPolygon(tri);
 
+    // the bins' dots, over the markers: red where Tx is, larger under the mouse
+    if (bins > 0)
+    {
+        const double over = m_hoverX >= 0 ? binDotAt(m_hoverPos) : -1.0;
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing);
+        const double r = std::clamp((hzToX(m_binWidth) - hzToX(0.0)) * 0.22, 2.0, 3.5);
+        for (int i = 0; i < bins; ++i)
+        {
+            const double centre = m_binFirst + (i + 0.5) * m_binWidth;
+            const bool tx = m_txBw > 0.0 && std::fabs(m_txMarker - centre) <= 1.0;
+            const bool hot = std::fabs(over - centre) < 0.01;
+            p.setPen(QPen(QColor(0, 0, 0, 200), 1));
+            p.setBrush(tx ? QColor(255, 60, 60) : hot ? QColor(255, 255, 255) : QColor(200, 225, 255, 210));
+            const double rr = hot ? r + 1.5 : r;
+            p.drawEllipse(binDot(i), rr, rr);
+        }
+        p.restore();
+    }
+
     if (m_offset > 0 && m_count > 0)
     {
         const qint64 newest = m_times[m_head];
@@ -318,25 +384,40 @@ void WaterfallWidget::paintEvent(QPaintEvent *)
     {
         p.setPen(QPen(QColor(255, 255, 255, 120), 1, Qt::DashLine));
         p.drawLine(m_hoverX, sh, m_hoverX, height());
-        const QString t = QStringLiteral("%1 Hz").arg(qRound(xToHz(m_hoverX)));
+        const double dot = binDotAt(m_hoverPos);
+        const QString t = dot >= 0.0 ? tr("Tx here (%1 - %2 Hz)")
+                                           .arg(qRound(dot - m_binWidth / 2.0))
+                                           .arg(qRound(dot + m_binWidth / 2.0))
+                                     : QStringLiteral("%1 Hz").arg(qRound(xToHz(m_hoverX)));
+        const int ty = sh + 2 + (bins > 0 ? 18 : 0); // below the dots
         const int tw = fontMetrics().horizontalAdvance(t);
         const int tx = std::clamp(m_hoverX + 6, 0, std::max(0, width() - tw - 4));
-        p.fillRect(tx - 2, sh + 2, tw + 4, fontMetrics().height(), QColor(0, 0, 0, 160));
+        p.fillRect(tx - 2, ty, tw + 4, fontMetrics().height(), QColor(0, 0, 0, 160));
         p.setPen(Qt::white);
-        p.drawText(tx, sh + 2 + fontMetrics().ascent(), t);
+        p.drawText(tx, ty + fontMetrics().ascent(), t);
     }
 }
 
 void WaterfallWidget::mousePressEvent(QMouseEvent *e)
 {
-    if (e->button() == Qt::LeftButton)
+    if (e->button() != Qt::LeftButton)
+        return;
+    const double bin = binDotAt(e->position());
+    m_binPressed = bin >= 0.0;
+    if (m_binPressed)
+        emit binClicked(bin);
+    else
         emit clicked(std::round(xToHz(e->position().x())));
 }
 
 void WaterfallWidget::mouseMoveEvent(QMouseEvent *e)
 {
     m_hoverX = int(e->position().x());
-    if (e->buttons() & Qt::LeftButton) // drag = keep tuning to the pointer
+    m_hoverPos = e->position();
+    const Qt::CursorShape shape = binDotAt(m_hoverPos) >= 0.0 ? Qt::PointingHandCursor : Qt::CrossCursor;
+    if (cursor().shape() != shape)
+        setCursor(shape);
+    if ((e->buttons() & Qt::LeftButton) && !m_binPressed) // drag = keep tuning to the pointer
         emit clicked(std::round(xToHz(std::clamp(e->position().x(), 0.0, double(width() - 1)))));
     update();
 }

@@ -325,6 +325,9 @@ public slots:
     void setSkipTx1(bool on);
     void setGrid(const QString &grid);
 
+    // What is known of a QSO with this station in the last half hour (false: nothing).
+    bool qsoDetails(const QString &call, QString &grid, QString &sent, QString &rcvd, QDateTime &start) const;
+
     void setTxEnabled(bool on);
     void haltTx(); // WSJT-X "Halt Tx": stop now, Enable Tx off
     void setDx(const QString &call, const QString &grid);
@@ -351,8 +354,11 @@ public slots:
     void setRadio(qint64 dialHz, const QString &mode, bool transmitting);
     // The Log QSO button: log what is in the boxes now (always asks first).
     void logQsoNow();
-    // The QSO log wrote it (or the user declined): the QSO is done with.
-    void qsoLogged(bool logged);
+    // The QSO log wrote the QSO with this station (or the user declined): it is done with. Another
+    // one may be under way by now.
+    void qsoLogged(const QString &call, bool logged);
+    // Logged by hand in the QSO log: not offered again.
+    void loggedByHand(const QString &call);
 
 signals:
     void decoded(qint64 slotMs, int mode, QVector<FtDecode> decodes); // new ones of a pass
@@ -397,6 +403,7 @@ private:
     bool makeWave(const QString &text, std::vector<float> &wave, QString *sent, QString *why) const;
     void regenerate();
     void requestLog();
+    void emitLogRequested(bool prompt);
     void swapIfStillStarting();
     void saveFreqs();
     void appendAllTxt(const QVector<FtDecode> &decodes);

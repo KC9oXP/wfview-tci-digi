@@ -56,6 +56,13 @@ inline const ModeInfo &info(Mode m)
     return m == Mode::FT4 ? ft4 : ft8;
 }
 
+// The audio frequency used everywhere (as in WSJT-X) is that of the lowest tone. The middle of the
+// signal is this much above it: FT8 8 tones 6.25 Hz apart, FT4 4 tones 20.83 Hz apart.
+inline double centreOffsetHz(Mode m)
+{
+    return m == Mode::FT4 ? 1.5 * 12000.0 / 576.0 : 3.5 * 6.25;
+}
+
 // Slot arithmetic (UTC milliseconds).
 inline long long periodMs(Mode m)
 {
@@ -339,6 +346,40 @@ class Qso
 {
 public:
     QsoOptions opt;
+    // UTC now, kept up to date by the caller: ages what is remembered about each station.
+    long long nowMs = 0;
+
+    // What a QSO got to with one station: kept when you change to another station and come back.
+    struct Station
+    {
+        bool hasSent = false; // a report was really transmitted
+        int rptSent = 0;
+        std::string rptRcvd;
+        long long startMs = 0; // our first transmission to it
+        long long lastMs = 0;
+        bool logged = false;
+    };
+    static constexpr long long keepStationMs = 30LL * 60 * 1000;
+    // nullptr: nothing, or too long ago.
+    const Station *station(const std::string &call) const
+    {
+        const auto it = m_stations.find(baseCall(upper(trim(call))));
+        return it != m_stations.end() && nowMs - it->second.lastMs <= keepStationMs ? &it->second : nullptr;
+    }
+    // The grid a station sent (its CQ, or a call to anyone), for a QSO that starts without one.
+    void learnGrid(const std::string &call, const std::string &grid)
+    {
+        if (!isCall(call) || !isGrid(grid))
+            return;
+        if (m_grids.size() > 5000)
+            m_grids.clear();
+        m_grids[baseCall(upper(call))] = upper(grid);
+    }
+    std::string knownGrid(const std::string &call) const
+    {
+        const auto it = m_grids.find(baseCall(upper(trim(call))));
+        return it == m_grids.end() ? std::string() : it->second;
+    }
 
     void setMyCall(const std::string &c)
     {
@@ -391,13 +432,25 @@ public:
     void setDx(const std::string &call, const std::string &grid)
     {
         const std::string c = upper(trim(call));
+        const std::string g = upper(trim(grid));
         if (!sameCall(c, m_dx))
         {
             m_rptRcvd.clear();
             m_logged = false;
+            // Back to a station worked a moment ago: go on from there.
+            if (const Station *s = c.empty() ? nullptr : station(c))
+            {
+                m_rptRcvd = s->rptRcvd;
+                m_logged = s->logged;
+                if (s->hasSent)
+                    m_rptSent = s->rptSent;
+            }
+            m_dxGrid = g.empty() ? knownGrid(c) : g;
         }
+        else
+            m_dxGrid = g;
         m_dx = c;
-        m_dxGrid = upper(trim(grid));
+        learnGrid(c, g);
     }
     void setDxGrid(const std::string &grid)
     {
@@ -431,6 +484,7 @@ public:
     void markLogged()
     {
         m_logged = true;
+        remember();
     }
 
     // The six standard messages (empty where they cannot be made yet).
@@ -519,6 +573,81 @@ public:
     // snr: the decode's SNR (our report for them).
     Result process(const Message &m, int snr, bool doubleClick)
     {
+        const Result r = react(m, snr, doubleClick);
+        if (r.acted)
+        {
+            if (doubleClick)
+                m_last73 = false; // chosen by hand: a 73 / RR73 now is the first of this answer
+            remember();
+        }
+        return r;
+    }
+
+    // Our transmission of message n is starting. Returns true the first time a 73 / RR73 of
+    // this QSO goes out (WSJT-X logs then, and with Auto Seq turns Enable Tx off).
+    bool txStarting(int n, const std::string &text)
+    {
+        const Message m = parse(text);
+        const bool toDx = !m_dx.empty() && sameCall(m.to, m_dx);
+        const bool is73 = isSignoff(m) && toDx;
+        // Not the first only if the message before was one to the same station: two QSOs can end
+        // one right after the other.
+        const bool first = is73 && !(m_last73 && sameCall(m_last73Call, m_dx));
+        m_last73 = is73;
+        m_last73Call = is73 ? m_dx : std::string();
+        m_sentFirst73 = first;
+        if (toDx)
+        {
+            Station &s = remember();
+            if (s.startMs == 0)
+                s.startMs = nowMs;
+            if (m.hasReport)
+            {
+                s.hasSent = true;
+                s.rptSent = m.report;
+            }
+        }
+        (void)n;
+        return first;
+    }
+    // The transmission just started was the first 73 / RR73 of the QSO (WSJT-X m_sentFirst73).
+    bool sentFirst73() const
+    {
+        return m_sentFirst73;
+    }
+
+private:
+    Station &remember()
+    {
+        Station &s = m_stations[baseCall(m_dx)];
+        if (nowMs - s.lastMs > keepStationMs)
+            s = Station();
+        s.rptRcvd = m_rptRcvd;
+        s.logged = m_logged;
+        s.lastMs = nowMs;
+        if (m_stations.size() > 2000)
+        {
+            const Station keep = s;
+            m_stations.clear();
+            return m_stations[baseCall(m_dx)] = keep;
+        }
+        return s;
+    }
+    // A new QSO with this station, also when the last one with it is already logged.
+    void beginWith(const std::string &his, const std::string &grid)
+    {
+        setDx(his, grid.empty() ? knownGrid(his) : grid);
+        const Station *s = station(his);
+        if (m_logged || (s && nowMs - s->lastMs > 5 * 60 * 1000))
+        {
+            m_logged = false;
+            m_rptRcvd.clear();
+            m_stations.erase(baseCall(m_dx));
+        }
+    }
+
+    Result react(const Message &m, int snr, bool doubleClick)
+    {
         Result r;
         if (m.w.size() < 2 || m_my.empty())
             return r;
@@ -540,7 +669,7 @@ public:
             if (!m.grid.empty() && !m.roger)
             {
                 // "MYCALL DX GRID": they answer our CQ (or call us) -> report.
-                setDx(his, m.grid);
+                beginWith(his, m.grid);
                 setReportSent(snr);
                 setNext(2);
                 r.acted = true;
@@ -573,13 +702,10 @@ public:
             if (m.roger && (m.hasReport || !m.grid.empty()) && m_progress >= Replying)
             {
                 // "MYCALL DX R-07"
+                if (doubleClick && !sameCall(his, m_dx))
+                    switchTo(his, m.grid, snr);
                 if (m.hasReport)
                     m_rptRcvd = "R" + formatReport(m.report);
-                if (doubleClick && !sameCall(his, m_dx))
-                {
-                    setDx(his, m.grid);
-                    setReportSent(snr);
-                }
                 m_next = 4;
                 m_progress = Rogers;
                 r.acted = true;
@@ -588,10 +714,17 @@ public:
             if (m.hasReport)
             {
                 // "MYCALL DX -07": they skipped Tx1 / answered our CQ with a report.
+                if (!m.roger && m_logged && sameCall(his, m_dx))
+                    beginWith(his, std::string());
                 if (!sameCall(his, m_dx))
                 {
-                    setDx(his, std::string());
-                    setReportSent(snr);
+                    if (m.roger)
+                        switchTo(his, std::string(), snr);
+                    else
+                    {
+                        beginWith(his, std::string());
+                        setReportSent(snr);
+                    }
                 }
                 m_rptRcvd = formatReport(m.report);
                 if (m.roger)
@@ -640,25 +773,14 @@ public:
         return r;
     }
 
-    // Our transmission of message n is starting. Returns true the first time a 73 / RR73 of
-    // this QSO goes out (WSJT-X logs then, and with Auto Seq turns Enable Tx off).
-    bool txStarting(int n, const std::string &text)
+    // To a station that rogers our report: the report it had from us stays, if we sent one.
+    void switchTo(const std::string &his, const std::string &grid, int snr)
     {
-        const Message m = parse(text);
-        const bool is73 = isSignoff(m) && !m_dx.empty() && sameCall(m.to, m_dx);
-        const bool first = is73 && !m_last73;
-        m_last73 = is73;
-        m_sentFirst73 = first;
-        (void)n;
-        return first;
+        setDx(his, grid);
+        const Station *s = station(his);
+        if (!s || !s->hasSent)
+            setReportSent(snr);
     }
-    // The transmission just started was the first 73 / RR73 of the QSO (WSJT-X m_sentFirst73).
-    bool sentFirst73() const
-    {
-        return m_sentFirst73;
-    }
-
-private:
     void setNextKeep(int n)
     {
         m_next = n;
@@ -669,7 +791,7 @@ private:
     }
     void workThem(const std::string &his, const std::string &grid, int snr)
     {
-        setDx(his, grid);
+        beginWith(his, grid);
         setReportSent(snr);
         if (opt.skipTx1)
         {
@@ -691,6 +813,9 @@ private:
     int m_next = 6;
     bool m_logged = false;
     bool m_last73 = false;
+    std::string m_last73Call;
+    std::map<std::string, Station> m_stations; // by base call
+    std::map<std::string, std::string> m_grids;
     bool m_sentFirst73 = false;
 };
 

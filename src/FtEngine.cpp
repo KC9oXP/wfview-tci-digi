@@ -581,6 +581,7 @@ void FtEngine::setTxText(int n, const QString &text)
 
 void FtEngine::setDx(const QString &call, const QString &grid)
 {
+    m_qso.nowMs = QDateTime::currentMSecsSinceEpoch();
     const bool newCall = !ftx::sameCall(call.toStdString(), m_qso.dxCall());
     m_qso.setDx(call.toStdString(), grid.toStdString());
     if (newCall)
@@ -724,6 +725,7 @@ double FtEngine::txProgress() const
 
 void FtEngine::startSlotTx()
 {
+    m_qso.nowMs = QDateTime::currentMSecsSinceEpoch();
     m_txThisSlot = true;
     if (!ready() || !canTransmit())
         return;
@@ -861,16 +863,49 @@ void FtEngine::requestLog()
     m_qso.markLogged();
     if (m_logMode == 2)
         return;
+    emitLogRequested(m_logMode == 0);
+}
+
+bool FtEngine::qsoDetails(const QString &call, QString &grid, QString &sent, QString &rcvd, QDateTime &start) const
+{
+    const std::string c = call.trimmed().toUpper().toStdString();
+    const bool current = !c.empty() && ftx::sameCall(c, m_qso.dxCall());
+    const ftx::Qso::Station *s = m_qso.station(c);
+    if (!s || (!s->hasSent && s->rptRcvd.empty()))
+        return false;
+    grid = QString::fromStdString(current && !m_qso.dxGrid().empty() ? m_qso.dxGrid() : m_qso.knownGrid(c));
+    // The report that was really sent, not one set afterwards.
+    sent = s->hasSent || current
+        ? QString::fromStdString(ftx::formatReport(s->hasSent ? s->rptSent : m_qso.reportSent()))
+        : QString();
+    rcvd = QString::fromStdString(s->rptRcvd);
+    if (rcvd.startsWith(QLatin1Char('R')))
+        rcvd.remove(0, 1);
+    start = s->startMs > 0 ? QDateTime::fromMSecsSinceEpoch(s->startMs, QTimeZone::utc())
+                           : QDateTime::currentDateTimeUtc();
+    return true;
+}
+
+void FtEngine::emitLogRequested(bool prompt)
+{
+    const QString call = QString::fromStdString(m_qso.dxCall());
+    QString grid = QString::fromStdString(m_qso.dxGrid());
+    QString sent = QString::fromStdString(ftx::formatReport(m_qso.reportSent()));
     QString rcvd = QString::fromStdString(m_qso.reportRcvd());
     if (rcvd.startsWith(QLatin1Char('R')))
         rcvd.remove(0, 1);
-    emit logRequested(QString::fromStdString(m_qso.dxCall()),
-                      QString::fromStdString(m_qso.dxGrid()),
-                      QString::fromStdString(ftx::formatReport(m_qso.reportSent())),
-                      rcvd,
-                      m_qsoStart.isValid() ? m_qsoStart : QDateTime::currentDateTimeUtc(),
-                      QString::fromLatin1(ftx::info(m_mode).name),
-                      m_logMode == 0);
+    QDateTime start = m_qsoStart.isValid() ? m_qsoStart : QDateTime::currentDateTimeUtc();
+    QString g, s, r;
+    QDateTime t;
+    if (qsoDetails(call, g, s, r, t))
+    {
+        if (grid.isEmpty())
+            grid = g;
+        if (!s.isEmpty())
+            sent = s;
+        start = t;
+    }
+    emit logRequested(call, grid, sent, rcvd, start, QString::fromLatin1(ftx::info(m_mode).name), prompt);
 }
 
 void FtEngine::logQsoNow()
@@ -881,25 +916,26 @@ void FtEngine::logQsoNow()
         return;
     }
     m_qso.markLogged();
-    QString rcvd = QString::fromStdString(m_qso.reportRcvd());
-    if (rcvd.startsWith(QLatin1Char('R')))
-        rcvd.remove(0, 1);
-    emit logRequested(QString::fromStdString(m_qso.dxCall()),
-                      QString::fromStdString(m_qso.dxGrid()),
-                      QString::fromStdString(ftx::formatReport(m_qso.reportSent())),
-                      rcvd,
-                      m_qsoStart.isValid() ? m_qsoStart : QDateTime::currentDateTimeUtc(),
-                      QString::fromLatin1(ftx::info(m_mode).name),
-                      true);
+    emitLogRequested(true);
 }
 
-void FtEngine::qsoLogged(bool logged)
+void FtEngine::loggedByHand(const QString &call)
+{
+    m_lastWorked = call;
+    m_lastWorkedMs = QDateTime::currentMSecsSinceEpoch();
+    if (ftx::sameCall(call.toStdString(), m_qso.dxCall()))
+        m_qso.markLogged();
+}
+
+void FtEngine::qsoLogged(const QString &call, bool logged)
 {
     if (logged)
     {
-        m_lastWorked = QString::fromStdString(m_qso.dxCall());
+        m_lastWorked = call;
         m_lastWorkedMs = QDateTime::currentMSecsSinceEpoch();
     }
+    if (!ftx::sameCall(call.toStdString(), m_qso.dxCall()) || !m_qso.loggedThisQso())
+        return; // the next QSO has begun while the question was open: leave it alone
     if (m_clearDx)
         clearDx();
     m_qsoStart = QDateTime();
@@ -949,6 +985,7 @@ bool FtEngine::maybeAutoAnswer(const QVector<FtDecode> &fresh)
 
 bool FtEngine::answer(const FtDecode &d, bool shift)
 {
+    m_qso.nowMs = QDateTime::currentMSecsSinceEpoch();
     m_qso.setMyCall(myCall().toStdString());
     if (m_qso.myCall().empty())
     {
@@ -1107,6 +1144,7 @@ void FtEngine::onPassDone(FtPass p)
         }
         return;
     }
+    m_qso.nowMs = QDateTime::currentMSecsSinceEpoch();
     QSet<QString> &seen = m_seen[p.slotMs];
     if (!m_batch.isEmpty() && (m_batchSlot != p.slotMs || m_batchMode != p.mode))
         flushBatch();
@@ -1117,7 +1155,10 @@ void FtEngine::onPassDone(FtPass p)
         if (seen.contains(d.msg))
             continue;
         seen.insert(d.msg);
-        d.doubtful = m_callers.doubtful(ftx::parse(d.msg.toStdString()), d.ap, d.qual, d.slotMs);
+        const ftx::Message parsed = ftx::parse(d.msg.toStdString());
+        d.doubtful = m_callers.doubtful(parsed, d.ap, d.qual, d.slotMs);
+        if (parsed.standard && !d.doubtful && d.qual >= ftx::kLowQuality)
+            m_qso.learnGrid(parsed.from, parsed.grid);
         m_batch.push_back(d);
         if (m_live && p.mode == (m_mode == ftx::Mode::FT4 ? 1 : 0))
         {

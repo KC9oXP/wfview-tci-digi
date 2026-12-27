@@ -74,6 +74,13 @@ public:
         m_signalNote = std::move(note);
     }
 
+    // What the tab in use knows of its QSO with this call (FT8 / FT4: reports, grid, frequency, start):
+    // used by Log QSO instead of the form's defaults. false: nothing known.
+    void setQsoDetails(std::function<bool(const QString &call, Qso &q)> f)
+    {
+        m_details = std::move(f);
+    }
+
     // A signal report measured from the signal (SSTV RSV, PSK RSQ) for "RST sent".
     struct Measured
     {
@@ -122,6 +129,7 @@ private:
     bool rcvdFromText() const; // the box is ticked and this mode has text reports
 
     QSettings *m_settings;
+    std::function<bool(const QString &call, Qso &q)> m_details;
     qint64 m_hz = 0;
     QString m_mode, m_submode;
     QString m_myCall;

@@ -636,6 +636,24 @@ void QsoLogDock::logQso()
             q.comment = q.comment.isEmpty() ? note : q.comment + QStringLiteral("  ") + note;
     }
     q.freqHz = m_hz;
+    Qso known;
+    if (m_details && m_details(call, known))
+    {
+        // What you typed stays; the form's own 59 does not.
+        if (q.rstSent.isEmpty() || q.rstSent == defaultRst())
+            q.rstSent = known.rstSent;
+        if (q.rstRcvd.isEmpty() || q.rstRcvd == defaultRst())
+            q.rstRcvd = known.rstRcvd;
+        if (q.grid.isEmpty())
+            q.grid = known.grid;
+        const QString typed = m_comment->text().trimmed();
+        q.comment = typed.isEmpty() ? known.comment : known.comment + QStringLiteral("  ") + typed;
+        q.mode = known.mode;
+        q.submode = known.submode;
+        q.freqHz = known.freqHz;
+        if (known.on.isValid() && known.on <= q.off)
+            q.on = known.on;
+    }
     q.myCall = m_myCall;
     q.myGrid = m_myGrid->text().trimmed();
     q.txPwr = powerText();

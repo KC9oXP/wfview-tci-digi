@@ -236,9 +236,14 @@ FtPanel::FtPanel(FtEngine *engine, QSettings *settings, QWidget *parent)
 
     m_wf = new WaterfallWidget();
     m_wf->setToolTip(tr("Click: Rx frequency.  Right-click (or Shift+click): Tx frequency.  Ctrl+click: both.\n"
+                        "Click a dot (Bins): Tx in the middle of that slot.\n"
                         "Ctrl+right-click: the waterfall menu (Live, Back 1 minute, Save picture)."));
     m_wf->setRightClickTunes(true);
     connect(m_wf, &WaterfallWidget::rightClicked, this, [this](double hz) { m_e->setTxHz(hz); });
+    connect(m_wf,
+            &WaterfallWidget::binClicked,
+            this,
+            [this](double centre) { m_e->setTxHz(centre - ftx::centreOffsetHz(m_e->mode())); });
 
     auto *split = new QSplitter(Qt::Vertical);
     split->addWidget(panes);
@@ -368,6 +373,22 @@ QWidget *FtPanel::buildTop()
                 if (m_settings)
                     m_settings->setValue(QStringLiteral("FT/WaterfallWidth"), m_wfWidth->currentData().toInt());
                 syncRange();
+            });
+    m_bins = new QCheckBox(tr("Bins"));
+    m_bins->setObjectName(QStringLiteral("ftBins"));
+    m_bins->setToolTip(tr("Outline side-by-side slots on the waterfall, each exactly as wide as a signal (FT8 50 Hz, "
+                          "FT4 83.3 Hz): the closest stations can sit without overlapping. Click the dot in the "
+                          "middle of a free one to put your Tx signal in the middle of it."));
+    m_bins->setChecked(!m_settings || m_settings->value(QStringLiteral("FT/Bins"), true).toBool());
+    h->addWidget(m_bins);
+    connect(m_bins,
+            &QCheckBox::toggled,
+            this,
+            [this](bool on)
+            {
+                if (m_settings)
+                    m_settings->setValue(QStringLiteral("FT/Bins"), on);
+                syncMarkers();
             });
     h->addStretch(1);
     m_clock = new QLabel();
@@ -674,8 +695,11 @@ void FtPanel::addSpectrumLine(const QVector<float> &db, double hzPerBin)
 void FtPanel::syncMarkers()
 {
     const double width = m_e->modeInfo().widthHz;
-    m_wf->setMarker(m_e->rxHz() + width / 2.0, width);
-    m_wf->setTxMarker(m_e->txHz() + width / 2.0, width); // red; Rx is the yellow one
+    // Around what the signal really covers: half a tone below the lowest tone to half a tone above the highest.
+    const double centre = ftx::centreOffsetHz(m_e->mode());
+    m_wf->setMarker(m_e->rxHz() + centre, width);
+    m_wf->setTxMarker(m_e->txHz() + centre, width); // red; Rx is the yellow one
+    m_wf->setBins(FtEngine::kFtMinHz, m_bins && m_bins->isChecked() ? width : 0.0, FtEngine::kFtMaxHz);
 }
 
 void FtPanel::setFilterHz(int lowHz, int highHz)

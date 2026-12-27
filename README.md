@@ -399,8 +399,14 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   (right) the decodes near your Rx frequency, everything to or from you and the station you work,
   and your own transmissions. Colours as in WSJT-X: green CQ, red calling you, yellow your
   transmissions, blue the station you work. *Erase* clears both.
-- **Waterfall:** click sets the Rx frequency, Shift+click the Tx frequency, Ctrl+click both.
-  The green marker is Rx, the "Tx" lines your transmit signal.
+- **Waterfall:** click sets the Rx frequency, right-click or Shift+click the Tx frequency,
+  Ctrl+click both. The yellow marker is Rx, the red one your transmit signal.
+- **Bins** (next to *Waterfall*, on by default): outlines slots exactly as wide as a signal, side by
+  side from 200 Hz up (FT8 50 Hz, FT4 83.3 Hz) - the tightest spacing at which signals do not
+  overlap. Click the dot in the middle of a free one and your Tx signal is centred in it; the dot
+  turns red. Other stations do not follow these slots, so look for one that is empty on the waterfall.
+- **Presets** (top bar) lists only the mode in use, FT8 or FT4; a preset with neither in its name is
+  always listed. One you add gets the mode added to its name.
 - **Answering:** double-click a CQ and the program sets the DX call, grid and report, moves Rx
   (and Tx, unless *Hold Tx Freq*) to the station, picks the other period (*Tx even/1st*) and
   turns *Enable Tx* on; the next message is Tx1 (`W1AW KC9OXP EN71`, or Tx2 with *Skip Tx1* in
@@ -444,6 +450,9 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   SUBMODE FT4, with the reports, grid and start / end times, and from there to GridTracker, QRZ or
   LoTW as set in *Logging and uploads*. *Clear DX call and grid after logging* is in *Options*.
   The frequency logged is the dial plus your Tx audio frequency, as WSJT-X logs it.
+  The grid, reports and start time of a station are kept for half an hour, so nothing is lost when
+  you change to another caller and come back. *Log QSO* in the QSO log itself uses them too on this
+  tab (a report you type there stays).
 - **WSJT-X's files** (*Colors...*): if WSJT-X is installed, its log folder is found
   (`%LOCALAPPDATA%\WSJT-X`, `~/.local/share/WSJT-X`, `~/Library/Application Support/WSJT-X`,
   or one you pick). Its `wsjtx_log.adi` (and this app's own log) is read for worked before, and
