@@ -5,7 +5,8 @@ WSJT-X 3.0.2 (https://github.com/WSJTX/wsjtx, commit 967c85a6, September 2026):
 only the files that the FT8 and FT4 decoders and encoders need. WSJT-X is by
 Joe Taylor K1JT, Steve Franke K9AN, Bill Somerville G4WJS and the WSJT
 Development Team, and is licensed under the GNU GPL version 3 (COPYING here,
-the same licence as wfview TCI Digi).
+the same licence as wfview TCI Digi). The copyright notice WSJT-X asks for is in
+`NOTICE.txt`; the program shows it in Help > About, so keep it when changing either.
 
 Added for wfview TCI Digi (GPLv3):
 

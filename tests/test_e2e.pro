@@ -29,6 +29,7 @@ HEADERS += \
     ../src/RsidEngine.h \
     ../src/HellEngine.h \
     ../src/SpectrumEngine.h \
+    ../src/AboutDialog.h \
     ../src/AlertAudio.h \
     ../src/SoundAlerts.h \
     ../engine/alertcore.h \
@@ -124,6 +125,7 @@ SOURCES += \
     ../src/RsidEngine.cpp \
     ../src/HellEngine.cpp \
     ../src/SpectrumEngine.cpp \
+    ../src/AboutDialog.cpp \
     ../src/AlertAudio.cpp \
     ../src/SoundAlerts.cpp \
     ../src/WaterfallWidget.cpp \

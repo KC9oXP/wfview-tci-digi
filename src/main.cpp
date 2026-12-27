@@ -1,3 +1,4 @@
+#include "AboutDialog.h"
 #include "ClockSet.h"
 #include "MainWindow.h"
 #include "UiLanguage.h"
@@ -22,6 +23,12 @@ int main(int argc, char *argv[])
         if (args.contains(QStringLiteral("--version")))
         {
             QTextStream(stdout) << "wfview TCI Digi " << APP_VERSION << Qt::endl;
+            return 0;
+        }
+        // The third-party notices (also Help > About > Licenses and credits; checked by the builds).
+        if (args.contains(QStringLiteral("--licenses")))
+        {
+            QTextStream(stdout) << AboutDialog::notices() << Qt::endl;
             return 0;
         }
         // Build check: print the interface languages built in or beside the executable.

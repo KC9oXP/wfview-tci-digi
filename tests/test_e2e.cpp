@@ -17,6 +17,7 @@
 #include "HellPanel.h"
 #include "HellWidget.h"
 #include "LogUploader.h"
+#include "AboutDialog.h"
 #include "MainWindow.h"
 #include "MemoriesDialog.h"
 #include "MockTciServer.h"
@@ -4105,6 +4106,47 @@ static void runSoundAlerts()
     CHECK(got == QStringList{QStringLiteral("7:")});
 }
 
+// Help > About shows the copyright notice WSJT-X requires, and the notices file holds it too.
+static void runAbout()
+{
+    std::printf("-- Help > About: WSJT-X's copyright notice, licenses\n");
+    const QString notice = AboutDialog::wsjtxNotice();
+    CHECK(notice.startsWith(QStringLiteral("The algorithms, source code, look-and-feel of WSJT-X and related programs")));
+    CHECK(notice.endsWith(QStringLiteral("and other members of the WSJT Development Group.")));
+    for (const char *call : {"K1JT", "G4WJS", "K9AN", "IV3NWV", "DG2YCB", "N9ADG", "G4KLA", "DL3WDG", "W3SZ", "KI7MT",
+                             "W9MDB", "PY2SDR", "KA9Q"})
+        CHECK(notice.contains(QLatin1String(call)));
+    CHECK(AboutDialog::notices().simplified().contains(notice));
+    CHECK(AboutDialog::notices().contains(QStringLiteral("Matteo Frigo"))); // FFTW
+    CHECK(QFile::exists(QStringLiteral(":/LICENSE")));
+
+    QTemporaryDir dir;
+    QSettings settings(dir.filePath(QStringLiteral("about.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("WSJTX/FirstRunDone"), true);
+    settings.setValue(QStringLiteral("Update/Auto"), false);
+    MainWindow w(&settings);
+    w.show();
+    bool shown = false;
+    QTimer::singleShot(500,
+                       &w,
+                       [&]()
+                       {
+                           auto *dlg = qobject_cast<AboutDialog *>(QApplication::activeModalWidget());
+                           CHECK(dlg);
+                           if (!dlg)
+                               return;
+                           auto *l = dlg->findChild<QLabel *>(QStringLiteral("wsjtxNotice"));
+                           shown = l && l->isVisible() && l->text().contains(notice.toHtmlEscaped());
+                           if (!g_alertShots.isEmpty())
+                               dlg->grab().save(g_alertShots + QStringLiteral("/about.png"));
+                           dlg->accept();
+                       });
+    for (QAction *a : w.findChildren<QAction *>())
+        if (a->text() == QStringLiteral("About"))
+            a->trigger();
+    CHECK(shown);
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -4145,6 +4187,12 @@ int main(int argc, char *argv[])
 
     if (args.contains(QStringLiteral("--screens")))
         g_alertShots = args.value(args.indexOf(QStringLiteral("--screens")) + 1, QStringLiteral("."));
+    if (args.contains(QStringLiteral("--about"))) // only this part
+    {
+        runAbout();
+        std::printf(g_fail ? "\nFAILED: %d\n" : "\nALL PASSED\n", g_fail);
+        return g_fail ? 1 : 0;
+    }
     if (args.contains(QStringLiteral("--alerts"))) // only this part
     {
         runSoundAlerts();
@@ -4157,6 +4205,7 @@ int main(int argc, char *argv[])
         runSession(false);
         runSession(true);
     }
+    runAbout();
     runNewModes();
     runNewModesTx();
     runDecodeOnSend();

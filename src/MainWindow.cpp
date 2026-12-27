@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include "AboutDialog.h"
 #include "AmtorEngine.h"
 #include "AmtorPanel.h"
 #include "AppPaths.h"
@@ -1284,8 +1285,7 @@ void MainWindow::buildMenus()
                     this,
                     [this]()
                     {
-                        QMessageBox::about(
-                            this,
+                        AboutDialog dlg(
                             tr("About wfview TCI Digi"),
                             tr("<b>wfview TCI Digi %1</b><br><br>"
                                "Digital modes for wfview (or any TCI server) over TCI: receive audio, transmit "
@@ -1313,7 +1313,9 @@ void MainWindow::buildMenus()
                                "<a href=\"https://github.com/KC9oXP/wfview-tci-digi/issues\">"
                                "github.com/KC9oXP/wfview-tci-digi/issues</a>, or look the call sign up on QRZ.<br><br>"
                                "Michael Rippey, KC9oXP")
-                                .arg(QStringLiteral(APP_VERSION)));
+                                .arg(QStringLiteral(APP_VERSION)),
+                            this);
+                        dlg.exec();
                     });
 }
 

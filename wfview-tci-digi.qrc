@@ -4,6 +4,9 @@
         <file>icons/wfview-tci-digi.svg</file>
         <file>resources/memories-builtin.csv</file>
         <file>resources/memories-builtin-old.csv</file>
+        <file>LICENSE</file>
+        <file>THIRD-PARTY-NOTICES.txt</file>
+        <file alias="WSJTX-NOTICE.txt">engine/wsjtx/NOTICE.txt</file>
         <file alias="cty.dat">resources/cty.dat</file>
         <file alias="gridstate.txt">resources/gridstate.txt</file>
         <file alias="sounds/LICENSE-Kokoro.txt">resources/sounds/LICENSE-Kokoro.txt</file>

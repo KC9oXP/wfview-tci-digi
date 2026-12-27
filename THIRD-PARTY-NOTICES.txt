@@ -1,0 +1,126 @@
+wfview TCI Digi - third-party notices
+=====================================
+
+wfview TCI Digi is Copyright (C) 2026 Michael Rippey, KC9oXP, and licensed under the GNU
+General Public License, version 3 (the LICENSE file). It comes with ABSOLUTELY NO WARRANTY.
+You may pass it on and change it under the terms of that license.
+
+Source code of every release, including the changed and unchanged third-party sources below:
+https://github.com/KC9oXP/wfview-tci-digi
+
+It contains or uses the work of the people listed here.
+
+
+WSJT-X (FT8, FT4 and WSPR)
+--------------------------
+The algorithms, source code, look-and-feel of WSJT-X and related programs, and protocol
+specifications for the modes FSK441, FST4, FST4W, FT4, FT8, JT4, JT6M, JT9, JT44, JT65,
+JTMS, Q65, QRA64, ISCAT, and MSK144 are Copyright (C) 2001-2026 by one or more of the
+following authors: Joseph Taylor, K1JT; Bill Somerville, G4WJS; Steven Franke, K9AN;
+Nico Palermo, IV3NWV; Uwe Risse, DG2YCB; Brian Moran, N9ADG; John Nelson, G4KLA; Charles
+Suckling, DL3WDG; Roger Rehr, W3SZ; Greg Beam, KI7MT; Michael Black, W9MDB; Edson
+Pereira, PY2SDR; Philip Karn, KA9Q; and other members of the WSJT Development Group.
+
+WSJT-X is licensed under the GNU GPL, version 3. https://wsjt.sourceforge.io/wsjtx.html
+
+Used here:
+- FT8 / FT4: WSJT-X 3.0.2's Fortran decoders and encoders, unchanged, with a C interface and
+  a few support files added in 2026 (engine/wsjtx/README.md lists them).
+- FT8 / FT4 tab: layout, QSO sequencing, worked-before and decode colours follow WSJT-X.
+- WSPR: the wsprd decoder, with the sequential Fano decoder by Phil Karn, KA9Q, in the
+  library form of rtlsdr-wsprd (Copyright (C) 2016 Guenael Jouchet, VA2GKA, GPLv3), changed
+  in 2026 (engine/wsprd/README-WFVIEW.txt lists the changes).
+
+wfview TCI Digi is a separate program. It is not made, checked or supported by the WSJT
+Development Group; please do not send them questions about it.
+
+
+FFTW (used by the FT8 / FT4 library)
+------------------------------------
+Copyright (c) 2003, 2007-14 Matteo Frigo
+Copyright (c) 2003, 2007-14 Massachusetts Institute of Technology
+GNU GPL, version 2 or later. https://www.fftw.org
+
+
+GNU Fortran runtime (used by the FT8 / FT4 library)
+---------------------------------------------------
+Copyright (C) Free Software Foundation, Inc.
+GNU GPL, version 3, with the GCC Runtime Library Exception. https://gcc.gnu.org
+
+
+fldigi and Pawel Jalocha's modems (Olivia, Contestia, MT63, NAVTEX / AMTOR receive, RSID)
+----------------------------------------------------------------------------------------
+Olivia / Contestia MFSK library: Copyright (C) 1999-2004 Pawel Jalocha, SP9VRC, with
+changes by Dave Freese, W1HKJ
+MT63: Copyright (C) 1999-2004 Pawel Jalocha, SP9VRC; 2007-2011 Dave Freese, W1HKJ
+RSID: Copyright (C) 2008-2012 Dave Freese, W1HKJ, Stelios Bounanos, M0GLD, and
+John Douyere, VK2ETA
+NAVTEX / SITOR-B: the receiver follows fldigi's.
+GNU GPL, version 3 or later. https://github.com/w1hkj/fldigi
+
+
+Qt
+--
+Copyright (C) The Qt Company Ltd. and other contributors. GNU GPL, version 3 (also offered
+under the GNU LGPL, version 3). https://www.qt.io
+
+
+ggmorse (CW decoder)
+--------------------
+MIT License
+
+Copyright (c) 2021 Georgi Gerganov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+AD1C country file (cty.dat)
+---------------------------
+Copyright © 1994-
+
+   Permission is hereby granted, free of charge, to any person obtaining a
+   copy of this software and associated documentation files (the
+   “Software”), to deal in the Software without restriction, including
+   without limitation the rights to use, copy, modify, merge, publish,
+   distribute, sublicense, and/or sell copies of the Software, and to
+   permit persons to whom the Software is furnished to do so, subject to
+   the following conditions:
+
+   The above copyright notice and this permission notice shall be included
+   in all copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+   IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+   CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+   TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+   SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+   Proudly powered by WordPress
+
+
+Sounds
+------
+Voices made with the Kokoro-82M v1.0 text-to-speech model, Apache License 2.0 (see
+LICENSE-Kokoro.txt).
+
+
+Natural Earth
+-------------
+State borders for the grid list: Natural Earth, public domain. https://www.naturalearthdata.com

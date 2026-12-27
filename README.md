@@ -1115,6 +1115,21 @@ Reporter or GridTracker.
 
 ## License
 
+**WSJT-X.** The FT8, FT4 and WSPR parts of this program are from WSJT-X (GPLv3), and the FT8 / FT4
+tab follows its layout:
+
+> The algorithms, source code, look-and-feel of WSJT-X and related programs, and protocol
+> specifications for the modes FSK441, FST4, FST4W, FT4, FT8, JT4, JT6M, JT9, JT44, JT65, JTMS,
+> Q65, QRA64, ISCAT, and MSK144 are Copyright (C) 2001-2026 by one or more of the following
+> authors: Joseph Taylor, K1JT; Bill Somerville, G4WJS; Steven Franke, K9AN; Nico Palermo,
+> IV3NWV; Uwe Risse, DG2YCB; Brian Moran, N9ADG; John Nelson, G4KLA; Charles Suckling, DL3WDG;
+> Roger Rehr, W3SZ; Greg Beam, KI7MT; Michael Black, W9MDB; Edson Pereira, PY2SDR; Philip Karn,
+> KA9Q; and other members of the WSJT Development Group.
+
+wfview TCI Digi is a separate program, not made or supported by the WSJT Development Group.
+Every third-party notice is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), in Help > About >
+*Licenses and credits...*, and printed by `wfview-tci-digi --licenses`.
+
 GPLv3 (see LICENSE). The CW and RTTY engines come from the author's wfview work. The PSK,
 Feld Hell, SSTV, WEFAX and WWV engines and the 5x7 Hell font were written for this program
 (SSTV and WEFAX mode timings from the published specifications and QSSTV's tables; WWV
@@ -1133,7 +1148,8 @@ the sequential Fano decoder by Phil Karn KA9Q, in the library form of rtlsdr-wsp
 moved into memory - see `engine/wsprd/README-WFVIEW.txt`. `engine/wsjtx` is WSJT-X 3.0.2's FT8/FT4
 decoder and encoder (Copyright (C) Joe Taylor K1JT, Steve Franke K9AN, Bill Somerville G4WJS and
 the WSJT Development Team, GPLv3), the Fortran files unchanged, with a C interface and a
-Boost-free CRC added - see `engine/wsjtx/README.md`. The FT8/FT4 QSO sequencing follows
+Boost-free CRC added - see `engine/wsjtx/README.md`; it uses FFTW (Copyright (c) 2003, 2007-14
+Matteo Frigo and Massachusetts Institute of Technology, GPLv2 or later). The FT8/FT4 QSO sequencing follows
 WSJT-X's `MainWindow::processMessage`; worked before and the decode highlighting follow WSJT-X's
 `WorkedBefore`, `AD1CCty`, `DecodeHighlightingModel` and `DisplayText`. `resources/cty.dat` is
 AD1C's country file (country-files.com, free to use and pass on; see
