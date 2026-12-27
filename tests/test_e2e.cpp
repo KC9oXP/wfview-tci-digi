@@ -3385,6 +3385,14 @@ static void runSoundAlerts()
                            box("alertCallingModeFT")->click();
                            CHECK(hint->isHidden());
                            box("alertCallingChime")->click();
+                           CHECK(!box("alertsAirbusSwr")->isEnabled() && !box("alertsAirbusSwr")->isChecked());
+                           box("alertHighSwrVoice")->click();
+                           box("alertsAirbusSwr")->click();
+                           CHECK(box("alertsAirbusSwr")->isEnabled() && box("alertsAirbusSwr")->isChecked());
+                           if (g_alertShots.size())
+                               dlg->grab().save(QDir(g_alertShots).filePath(QStringLiteral("alerts-airbus.png")));
+                           box("alertsAirbusSwr")->click();
+                           box("alertHighSwrVoice")->click();
                            CHECK(box("alertCallingSpell")->isEnabled() && !box("alertWatchedSpell")->isEnabled());
                            CHECK(!dlg->findChild<QCheckBox *>(QStringLiteral("alertNoPowerMorse")));
                            test->click(); // silent here; must not crash
@@ -3587,6 +3595,23 @@ static void runSoundAlerts()
             return own.filePath(name);
         };
         const double pad = 0.25;
+        // the Airbus style callout: only when ticked, whichever voice, and an own file goes before it
+        for (const char *voice : {"man", "woman"})
+        {
+            AlertConfig a;
+            a.voiceName = QLatin1String(voice);
+            a.rows[alerts::HighSwr].voice = true;
+            const double plain = SoundAlerts::render(a, alerts::HighSwr, QString(), QString()).size() / perSec - pad;
+            a.airbusSwr = true;
+            const double airbus = SoundAlerts::render(a, alerts::HighSwr, QString(), QString()).size() / perSec - pad;
+            std::printf("  high SWR, %s: %.2f s, Airbus style %.2f s\n", voice, plain, airbus);
+            CHECK(plain < 2.5 && std::abs(airbus - 3.46) < 0.05);
+            QSettings sa(tmp.filePath(QStringLiteral("airbus.ini")), QSettings::IniFormat);
+            a.save(&sa);
+            AlertConfig a2;
+            a2.load(&sa);
+            CHECK(a2.airbusSwr);
+        }
         const auto secs = [&](const QByteArray &b) { return b.size() / perSec - pad; };
         AlertConfig o;
         o.volume = 100;

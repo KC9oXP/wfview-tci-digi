@@ -49,6 +49,7 @@ struct AlertConfig
     QString device; // empty: the system's default
     bool onlyInBackground = false;
     int repeatMin = 5;
+    bool airbusSwr = false; // High SWR: the voice is an Airbus style callout
     bool ftFirstOnly = false; // FT8 / FT4: not every message to you, only the first of each station
 
     void load(QSettings *s);

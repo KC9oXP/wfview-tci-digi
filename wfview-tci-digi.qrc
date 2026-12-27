@@ -7,6 +7,7 @@
         <file alias="cty.dat">resources/cty.dat</file>
         <file alias="gridstate.txt">resources/gridstate.txt</file>
         <file alias="sounds/LICENSE-Kokoro.txt">resources/sounds/LICENSE-Kokoro.txt</file>
+        <file alias="sounds/airbus/high_swr.wav">resources/sounds/airbus/high_swr.wav</file>
         <file alias="sounds/chime-marimba/calling_you.wav">resources/sounds/chime-marimba/calling_you.wav</file>
         <file alias="sounds/chime-marimba/picture_received.wav">resources/sounds/chime-marimba/picture_received.wav</file>
         <file alias="sounds/chime-marimba/picture_starting.wav">resources/sounds/chime-marimba/picture_starting.wav</file>

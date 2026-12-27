@@ -22,6 +22,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
@@ -149,6 +151,7 @@ void AlertConfig::load(QSettings *s)
     device = s->value(QStringLiteral("Device")).toString();
     voiceFolder = s->value(QStringLiteral("VoiceFolder")).toString();
     onlyInBackground = s->value(QStringLiteral("OnlyInBackground"), false).toBool();
+    airbusSwr = s->value(QStringLiteral("AirbusSwr"), false).toBool();
     ftFirstOnly = s->value(QStringLiteral("FtFirstOnly"), false).toBool();
     repeatMin = std::clamp(s->value(QStringLiteral("RepeatMin"), d.repeatMin).toInt(), 1, 60);
     for (int e = 0; e < alerts::EventCount; ++e)
@@ -181,6 +184,7 @@ void AlertConfig::save(QSettings *s) const
     s->setValue(QStringLiteral("OnlyInBackground"), onlyInBackground);
     s->setValue(QStringLiteral("RepeatMin"), repeatMin);
     s->setValue(QStringLiteral("FtFirstOnly"), ftFirstOnly);
+    s->setValue(QStringLiteral("AirbusSwr"), airbusSwr);
     for (int e = 0; e < alerts::EventCount; ++e)
     {
         s->beginGroup(QLatin1String(kEventKeys[e]));
@@ -433,7 +437,9 @@ QByteArray SoundAlerts::render(
         if (!pcm.isEmpty())
             pcm += silence(0.05);
         // The alert's own file; the callsign in phonetics is put together from single clips instead.
-        const QByteArray whole = hasModes(e) && r.spell ? QByteArray() : own(c.voiceFile[e]);
+        QByteArray whole = hasModes(e) && r.spell ? QByteArray() : own(c.voiceFile[e]);
+        if (whole.isEmpty() && e == alerts::HighSwr && c.airbusSwr)
+            whole = clip(QStringLiteral("airbus/high_swr"));
         if (!whole.isEmpty())
             pcm += whole;
         else
@@ -474,7 +480,17 @@ void SoundAlerts::editSettings(QWidget *parent)
     QDialog dlg(parent);
     dlg.setObjectName(QStringLiteral("soundAlertsDialog"));
     dlg.setWindowTitle(tr("Sound alerts"));
-    auto *v = new QVBoxLayout(&dlg);
+    // The rows scroll on a small screen; OK and Cancel stay in view.
+    auto *outer = new QVBoxLayout(&dlg);
+    auto *scroll = new QScrollArea();
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *body = new QWidget();
+    scroll->setWidget(body);
+    outer->addWidget(scroll, 1);
+    auto *v = new QVBoxLayout(body);
+    v->setContentsMargins(0, 0, 6, 0);
     auto *master = new QCheckBox(tr("Turn on sound alerts"));
     master->setObjectName(QStringLiteral("alertsOn"));
     master->setChecked(m_cfg.on);
@@ -519,6 +535,10 @@ void SoundAlerts::editSettings(QWidget *parent)
     firstOnly->setToolTip(tr("Not ticked: every message with your call in it, whoever sent it and whatever it says "
                              "(grid, report, RR73, 73, free text)."));
     firstOnly->setChecked(m_cfg.ftFirstOnly);
+    auto *airbus = new QCheckBox(tr("Airbus style callout"));
+    airbus->setObjectName(QStringLiteral("alertsAirbusSwr"));
+    airbus->setToolTip(tr("The voice sounds like an Airbus cockpit callout instead of saying \"Warning. High SWR\"."));
+    airbus->setChecked(m_cfg.airbusSwr);
     for (int i = 0; i < alerts::EventCount; ++i)
     {
         const Event e = Event(i);
@@ -548,6 +568,14 @@ void SoundAlerts::editSettings(QWidget *parent)
             w->setContentsMargins(20, 0, 0, 0);
             w->addWidget(watch);
             g->addLayout(w, row++, 0, 1, 5);
+        }
+        if (e == alerts::HighSwr)
+        {
+            auto *o = new QHBoxLayout();
+            o->setContentsMargins(20, 0, 0, 8);
+            o->addWidget(airbus);
+            o->addStretch(1);
+            g->addLayout(o, row++, 0, 1, 5);
         }
         if (hasModes(e))
         {
@@ -718,6 +746,7 @@ void SoundAlerts::editSettings(QWidget *parent)
         c.onlyInBackground = bg->isChecked();
         c.repeatMin = rep->value();
         c.ftFirstOnly = firstOnly->isChecked();
+        c.airbusSwr = airbus->isChecked();
         return c;
     };
     // Says why something ticked would stay silent.
@@ -743,6 +772,7 @@ void SoundAlerts::editSettings(QWidget *parent)
             why.prepend(tr("Sound alerts are off: tick \"Turn on sound alerts\" at the top."));
         else if (c.on && !any)
             why << tr("Nothing is ticked yet, so nothing will be heard.");
+        airbus->setEnabled(c.rows[alerts::HighSwr].voice);
         hint->setText(why.join(QLatin1Char('\n')));
         hint->setVisible(!why.isEmpty());
     };
@@ -782,8 +812,14 @@ void SoundAlerts::editSettings(QWidget *parent)
     auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    v->addWidget(bb);
-    dlg.resize(std::max(620, dlg.sizeHint().width()), dlg.sizeHint().height());
+    outer->addWidget(bb);
+    const int width = std::max(620, body->minimumSizeHint().width() + 30);
+    scroll->setMinimumWidth(body->minimumSizeHint().width() + 8);
+    const QMargins m = outer->contentsMargins();
+    const int want = v->totalHeightForWidth(width - m.left() - m.right()) + bb->sizeHint().height() + outer->spacing()
+        + m.top() + m.bottom() + 4;
+    const int room = dlg.screen() ? dlg.screen()->availableGeometry().height() - 60 : want;
+    dlg.resize(width, std::min(want, room));
     if (dlg.exec() == QDialog::Accepted)
         setConfig(collect());
 }
