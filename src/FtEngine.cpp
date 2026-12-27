@@ -1,8 +1,8 @@
 #include "FtEngine.h"
 
-#include "AsyncAppend.h"
-
 #include "AppPaths.h"
+#include "AsyncAppend.h"
+#include "ClockSet.h"
 #include "FtxLibrary.h"
 #include "RadioModes.h"
 #include "fttxsource.h"
@@ -48,6 +48,7 @@ struct Collect
     QVector<FtDecode> *out;
     qint64 slotMs;
     int mode;
+    int shiftMs;
     std::function<void(const FtDecode &)> now; // each decode as soon as the decoder finds it
 };
 void collect(void *user, int snr, float dt, float freq, const char *msg, int nap, float qual)
@@ -56,6 +57,7 @@ void collect(void *user, int snr, float dt, float freq, const char *msg, int nap
     FtDecode d;
     d.slotMs = c->slotMs;
     d.mode = c->mode;
+    d.shiftMs = c->shiftMs;
     d.snr = snr;
     d.dt = dt;
     d.freq = freq;
@@ -146,7 +148,8 @@ void FtWorker::decode(FtJob job)
     const bool ft4 = job.mode == 1;
     const qint64 n = ft4 ? 72576 : 180000;
     const qint64 used = ft4 ? n : qint64(job.nzhsym) * 3456; // samples the pass looks at
-    const double needMs = double(job.slotMs) + double(used) * 1000.0 / kRate;
+    const double startMs = double(job.slotMs - job.shiftMs); // the slot start by the PC clock
+    const double needMs = startMs + double(used) * 1000.0 / kRate;
     const double now = double(QDateTime::currentMSecsSinceEpoch());
     if (newestMs() < needMs && now < double(job.deadlineMs))
     {
@@ -156,7 +159,7 @@ void FtWorker::decode(FtJob job)
     }
     // The early FT8 pass is only worth it while there is time before the next one (WSJT-X
     // stops it at 13.4 s); a late one would only hold up the final pass.
-    if (!ft4 && job.nzhsym == 41 && now > double(job.slotMs) + 13200.0)
+    if (!ft4 && job.nzhsym == 41 && now > startMs + 13200.0)
     {
         p.ok = true;
         p.skipped = true;
@@ -173,7 +176,7 @@ void FtWorker::decode(FtJob job)
     for (const auto &q : m_t0)
         t0 = std::min(t0, q.second);
     const qint64 ringSize = qint64(m_ring.size());
-    const qint64 first = qint64(std::llround((double(job.slotMs) - t0) * kRate / 1000.0));
+    const qint64 first = qint64(std::llround((startMs - t0) * kRate / 1000.0));
     const qint64 oldest = std::max<qint64>(0, m_count - ringSize);
     std::vector<float> audio(size_t(n), 0.0f);
     qint64 missing = 0;
@@ -209,6 +212,7 @@ void FtWorker::decode(FtJob job)
     Collect c {&p.decodes,
                job.slotMs,
                job.mode,
+               job.shiftMs,
                [this, &job](const FtDecode &d)
                {
                    FtPass one;
@@ -309,7 +313,7 @@ FtEngine::FtEngine(QObject *parent)
     m_tick.setInterval(50);
     connect(&m_tick, &QTimer::timeout, this, &FtEngine::tick);
     m_tick.start();
-    m_slot = ftx::slotStart(m_mode, QDateTime::currentMSecsSinceEpoch());
+    m_slot = ftx::slotStart(m_mode, nowMs());
     m_slotState = tr("Waiting for the next slot");
 }
 
@@ -375,7 +379,8 @@ void FtEngine::setMode(ftx::Mode m)
     save("Mode", QString::fromLatin1(ftx::info(m).name));
     reloadTxLevel();
     m_seen.clear();
-    m_slot = ftx::slotStart(m_mode, QDateTime::currentMSecsSinceEpoch());
+    m_dtAverage.clear(); // FT8 and FT4 count DT from different points
+    m_slot = ftx::slotStart(m_mode, nowMs());
     m_slotRx = false; // the slot already under way was not recorded in this mode
     m_txThisSlot = true;
     m_passesAsked = 99;
@@ -760,7 +765,7 @@ void FtEngine::startSlotTx()
         return;
     }
     std::static_pointer_cast<FtTxSource>(txSource())
-        ->setMessage(std::move(wave), kWaveRate, m_slot, ftx::info(m_mode).txDelaySec);
+        ->setMessage(std::move(wave), kWaveRate, m_slot - m_shiftMs, ftx::info(m_mode).txDelaySec);
     startTx();
     if (!transmitting())
     {
@@ -817,7 +822,7 @@ void FtEngine::swapIfStillStarting()
     if (!makeWave(text, wave, &sent, &why))
         return;
     std::static_pointer_cast<FtTxSource>(txSource())
-        ->setMessage(std::move(wave), kWaveRate, m_slot, ftx::info(m_mode).txDelaySec);
+        ->setMessage(std::move(wave), kWaveRate, m_slot - m_shiftMs, ftx::info(m_mode).txDelaySec);
     m_txN = n;
     m_txSent = sent;
     m_lastTx = sent;
@@ -1007,7 +1012,7 @@ void FtEngine::pushAudio(const QVector<float> &mono, float sampleRate)
 
 double FtEngine::secondsIntoSlot() const
 {
-    return double(QDateTime::currentMSecsSinceEpoch() - m_slot) / 1000.0;
+    return double(nowMs() - m_slot) / 1000.0;
 }
 
 void FtEngine::beginSlot(qint64 slot)
@@ -1037,7 +1042,9 @@ void FtEngine::beginSlot(qint64 slot)
 
 void FtEngine::tick()
 {
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    watchPcClock();
+    const qint64 pcNow = QDateTime::currentMSecsSinceEpoch();
+    const qint64 now = pcNow + m_shiftMs;
     const qint64 slot = ftx::slotStart(m_mode, now);
     if (slot != m_slot)
         beginSlot(slot);
@@ -1070,7 +1077,8 @@ void FtEngine::tick()
             job.myCall = myCall().toUpper().toLatin1();
             job.hisCall = QString::fromStdString(m_qso.dxCall()).toLatin1();
             job.hisGrid = QString::fromStdString(m_qso.dxGrid()).toLatin1();
-            job.deadlineMs = now + qint64(kWaitForAudioSec * 1000.0);
+            job.shiftMs = m_shiftMs;
+            job.deadlineMs = pcNow + qint64(kWaitForAudioSec * 1000.0);
             ++m_passesAsked;
             QMetaObject::invokeMethod(m_worker, "decode", Qt::QueuedConnection, Q_ARG(FtJob, job));
         }
@@ -1104,11 +1112,11 @@ void FtEngine::onPassDone(FtPass p)
             continue;
         seen.insert(d.msg);
         m_batch.push_back(d);
-        if (std::fabs(d.dt) < 3.0)
+        if (m_live && p.mode == (m_mode == ftx::Mode::FT4 ? 1 : 0))
         {
-            m_recentDt.push_back(d.dt);
-            while (m_recentDt.size() > 30)
-                m_recentDt.pop_front();
+            const std::string from = ftx::parse(d.msg.toStdString()).from;
+            if (from.find('.') == std::string::npos) // "<...>": a call not known yet
+                m_dtAverage.add(from, QDateTime::currentMSecsSinceEpoch(), d.pcDt());
         }
     }
     if (p.final)
@@ -1192,15 +1200,163 @@ void FtEngine::flushBatch()
     }
 }
 
-bool FtEngine::clockHint(double &medianDt, int &count) const
+// ---- time -----------------------------------------------------------------------
+
+FtEngine::ClockCheck FtEngine::clockCheck()
 {
-    count = int(m_recentDt.size());
-    if (count < 5)
+    ClockCheck c;
+    c.dt = m_dtAverage.result(QDateTime::currentMSecsSinceEpoch());
+    c.errorSec = c.dt.average - ftx::nominalDt(m_mode) - m_audioDelayMs / 1000.0;
+    return c;
+}
+
+void FtEngine::setAudioDelayMs(double ms)
+{
+    if (std::fabs(ms - m_audioDelayMs) < 0.05)
+        return;
+    m_audioDelayMs = ms;
+    emit timeChanged();
+}
+
+void FtEngine::setLive(bool live)
+{
+    if (live == m_live)
+        return;
+    m_live = live;
+    m_dtAverage.clear(); // a recording's DTs say nothing about the PC clock
+}
+
+bool FtEngine::applyShift(double ms, const QString &call)
+{
+    if (transmitting())
+    {
+        setStatus(tr("The time cannot be changed while transmitting."));
         return false;
-    std::vector<double> v(m_recentDt.begin(), m_recentDt.end());
-    std::nth_element(v.begin(), v.begin() + std::ptrdiff_t(v.size() / 2), v.end());
-    medianDt = v[v.size() / 2];
+    }
+    const int shift = int(std::lround(std::clamp(ms, -double(kMaxShiftMs), double(kMaxShiftMs))));
+    if (shift != m_shiftMs && m_passesAsked > 0)
+    {
+        // The early pass of this period ran with the old timing: the later ones build on it.
+        m_slotRx = false;
+        m_passesAsked = 99;
+    }
+    m_shiftMs = shift;
+    m_shiftCall = call;
+    emit timeChanged();
+    emit slotChanged();
     return true;
+}
+
+QString FtEngine::delayNote() const
+{
+    return m_audioDelayMs == 0.0
+        ? QLatin1Char(' ') + tr("It includes the audio delay (not measured), so you transmit late by that much.")
+        : QString();
+}
+
+bool FtEngine::matchStation(const FtDecode &d)
+{
+    const ftx::Mode m = d.mode == 1 ? ftx::Mode::FT4 : ftx::Mode::FT8;
+    const QString call = QString::fromStdString(ftx::parse(d.msg.toStdString()).from);
+    const double lateSec = d.pcDt() - ftx::nominalDt(m) - m_audioDelayMs / 1000.0;
+    if (!applyShift(-lateSec * 1000.0, call.isEmpty() ? d.msg : call))
+        return false;
+    setStatus(tr("This tab's time now matches %1 (%2 s). The PC clock is not changed.")
+                  .arg(m_shiftCall)
+                  .arg(m_shiftMs / 1000.0, 0, 'f', 2)
+              + delayNote());
+    emit logLine(QStringLiteral("[%1] %2\n").arg(QLatin1String(ftx::info(m_mode).name), status()));
+    return true;
+}
+
+bool FtEngine::shiftByAverage()
+{
+    const ClockCheck c = clockCheck();
+    if (!c.dt.enough() || !applyShift(-c.errorSec * 1000.0, QString()))
+        return false;
+    setStatus(tr("This tab's time moved %1 s onto the average. The PC clock is not changed.")
+                  .arg(m_shiftMs / 1000.0, 0, 'f', 2)
+              + delayNote());
+    emit logLine(QStringLiteral("[%1] %2\n").arg(QLatin1String(ftx::info(m_mode).name), status()));
+    return true;
+}
+
+void FtEngine::clearTimeShift()
+{
+    if (m_shiftMs != 0 && applyShift(0.0, QString()))
+        setStatus(tr("This tab is back on the PC clock's time."));
+}
+
+bool FtEngine::setPcClockFromAverage()
+{
+    const ClockCheck c = clockCheck();
+    if (!c.dt.enough())
+        return false;
+    if (transmitting())
+    {
+        setStatus(tr("The time cannot be changed while transmitting."));
+        return false;
+    }
+    const qint64 ms = -qint64(std::llround(c.errorSec * 1000.0));
+    QString err;
+    if (!(clockSetter ? clockSetter(ms, &err) : ClockSet::requestAdjust(ms, &err)))
+    {
+        setStatus(tr("PC clock not changed: %1").arg(err));
+        return false;
+    }
+    m_shiftMs = 0;
+    m_shiftCall.clear();
+    clockStepped();
+    setStatus(tr("PC clock moved %1 s. The average starts again now.").arg(ms / 1000.0, 0, 'f', 2));
+    emit logLine(QStringLiteral("[%1] %2\n").arg(QLatin1String(ftx::info(m_mode).name), status()));
+    emit timeChanged();
+    return true;
+}
+
+bool FtEngine::measureAudioDelay()
+{
+    const ClockCheck c = clockCheck();
+    if (!c.dt.enough())
+        return false;
+    const double ms = std::max(0.0, (c.dt.average - ftx::nominalDt(m_mode)) * 1000.0);
+    setAudioDelayMs(ms);
+    emit audioDelayMeasured(ms); // kept with the WWV Time tab's, for each radio
+    setStatus(tr("Audio delay set to %1 ms (taking the PC clock as right).").arg(ms, 0, 'f', 0));
+    return true;
+}
+
+void FtEngine::clockStepped()
+{
+    // Audio and DTs timed by the old clock are of no use.
+    m_dtAverage.clear();
+    m_slotRx = false;
+    m_passesAsked = 99;
+    m_wallLast = 0;
+    QMetaObject::invokeMethod(m_worker, "reset", Qt::QueuedConnection);
+}
+
+void FtEngine::watchPcClock()
+{
+    // Someone else (Windows' time service, the WWV Time tab, the user) may set the PC clock.
+    if (!m_mono.isValid())
+        m_mono.start();
+    const qint64 mono = m_mono.elapsed();
+    const qint64 wall = QDateTime::currentMSecsSinceEpoch();
+    const qint64 step = m_wallLast ? (wall - m_wallLast) - (mono - m_monoLast) : 0;
+    m_monoLast = mono;
+    m_wallLast = wall;
+    if (qAbs(step) < 100)
+        return;
+    clockStepped();
+    if (m_shiftMs != 0)
+    {
+        // Stay on the time the tab was matched to.
+        const qint64 shift = m_shiftMs - step;
+        m_shiftMs = qAbs(shift) <= kMaxShiftMs ? int(shift) : 0;
+        if (m_shiftMs == 0)
+            m_shiftCall.clear();
+        emit timeChanged();
+    }
 }
 
 // ---- ALL.TXT-style log --------------------------------------------------------------

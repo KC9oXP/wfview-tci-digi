@@ -1,5 +1,6 @@
 #include "FtPanel.h"
 
+#include "ClockSet.h"
 #include "TxLevelSlider.h"
 #include "TxTools.h"
 #include "UiStyle.h"
@@ -22,6 +23,8 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
@@ -145,8 +148,12 @@ FtPanel::FtPanel(FtEngine *engine, QSettings *settings, QWidget *parent)
         t->setColumnWidth(3, w * 6);
         t->setToolTip(tr("Double-click a message to answer it (WSJT-X style): a CQ is answered with Tx1 "
                          "(or Tx2 with Skip Tx1), a message to you moves the exchange on.\n"
-                         "Shift+double-click also moves your TX frequency when Hold Tx Freq is on."));
+                         "Shift+double-click also moves your TX frequency when Hold Tx Freq is on.")
+                      + QLatin1Char('\n')
+                      + tr("Right-click: match this tab's time to a station whose clock is far off."));
         connect(t, &QTableWidget::cellDoubleClicked, this, [this, t](int row, int) { rowActivated(t, row); });
+        t->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(t, &QTableWidget::customContextMenuRequested, this, [this, t](const QPoint &p) { rowMenu(t, p); });
         return t;
     };
     m_band = makeTable(QStringLiteral("ftBandActivity"));
@@ -565,6 +572,19 @@ QWidget *FtPanel::buildBottom()
     st->addWidget(m_status);
     st->addWidget(m_info);
     st->addWidget(m_clockHint);
+    m_time = new QPushButton(tr("Time"));
+    m_time->setObjectName(QStringLiteral("ftTime"));
+    m_time->setToolTip(
+        tr("The average DT of the stations heard shows how far off your PC clock is (each station counts once, "
+           "stations far from the rest are left out). Set the PC clock by it, or move only this tab's time: onto "
+           "the average, or onto one station whose clock is far off."));
+    m_timeMenu = new QMenu(m_time);
+    m_timeMenu->setObjectName(QStringLiteral("ftTimeMenu"));
+    m_timeMenu->setToolTipsVisible(true);
+    m_time->setMenu(m_timeMenu);
+    connect(m_timeMenu, &QMenu::aboutToShow, this, &FtPanel::fillTimeMenu);
+    connect(m_e, &FtEngine::timeChanged, this, &FtPanel::syncTime);
+    st->addWidget(m_time);
     st->addStretch(1);
     auto *stw = new QWidget();
     stw->setLayout(st);
@@ -736,15 +756,16 @@ void FtPanel::syncSlot()
     m_enableTx->setEnabled(m_canTx && m_e->libraryReady());
     m_halt->setEnabled(m_e->txEnabled() || m_e->transmitting());
     const double period = m_e->modeInfo().periodSec;
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 now = m_e->nowMs(); // the PC clock, or the time this tab was matched to
     const qint64 slot = ftx::slotStart(m_e->mode(), now);
     const double sec = double(now - slot) / 1000.0;
     const bool ours = m_e->slotIsTx(slot);
-    m_clock->setText(QStringLiteral("%1  %2 %3/%4 s")
-                         .arg(QDateTime::currentDateTimeUtc().toString(QStringLiteral("HH:mm:ss")),
-                              ours ? tr("Tx period") : tr("Rx period"))
-                         .arg(int(sec))
-                         .arg(period, 0, 'g', 3));
+    m_clock->setText(
+        QStringLiteral("%1  %2 %3/%4 s")
+            .arg(QDateTime::fromMSecsSinceEpoch(now, QTimeZone::utc()).toString(QStringLiteral("HH:mm:ss")),
+                 ours ? tr("Tx period") : tr("Rx period"))
+            .arg(int(sec))
+            .arg(period, 0, 'g', 3));
     m_slotBar->setValue(int(1000.0 * sec / period));
     // Restyled only when the state changes (a style sheet set 4 times a second makes the tab sluggish).
     const int bar = m_e->transmitting() ? 2 : (ours && m_e->txEnabled() ? 1 : 0);
@@ -764,18 +785,187 @@ void FtPanel::syncSlot()
     if (!m_e->lastDecodeInfo().isEmpty())
         info += QStringLiteral("\n") + tr("Last: %1").arg(m_e->lastDecodeInfo());
     m_info->setText(info);
-    double dt = 0.0;
-    int count = 0;
-    if (m_e->clockHint(dt, count))
+    syncTime();
+}
+
+// ---- time ---------------------------------------------------------------------
+
+namespace
+{
+QString signedSec(double s)
+{
+    return (s >= 0.0 ? QStringLiteral("+") : QString()) + QString::number(s, 'f', 2);
+}
+} // namespace
+
+void FtPanel::syncTime()
+{
+    const FtEngine::ClockCheck c = m_e->clockCheck();
+    QString text;
+    bool bad = false;
+    if (c.dt.used > 0)
     {
-        const bool bad = std::fabs(dt) > 0.5;
-        m_clockHint->setText(bad ? tr("Median DT %1 s over %2 decodes: your PC clock may be off (see the WWV Time tab "
-                                      "or set the clock).")
-                                       .arg(dt, 0, 'f', 1)
-                                       .arg(count)
-                                 : tr("Median DT %1 s").arg(dt, 0, 'f', 1));
-        m_clockHint->setStyleSheet(bad ? QStringLiteral("QLabel { color: #ffb050; }") : QString());
+        text = tr("DT average %1 s (%n station(s))", "", c.dt.used).arg(signedSec(c.dt.average));
+        if (c.dt.ignored > 0)
+            text += tr(", %n far off left out", "", c.dt.ignored);
+        if (!c.dt.enough())
+            text += QStringLiteral("\n")
+                + tr("Too few stations yet to judge the PC clock (%1 needed).").arg(ftx::DtAverage::kMinStations);
+        else if (m_e->audioDelayMs() == 0.0)
+        {
+            bad = std::fabs(c.errorSec) > 0.5;
+            text += QStringLiteral("\n")
+                + tr("This is the PC clock's error and the audio delay (not measured) together.");
+        }
+        else
+        {
+            bad = std::fabs(c.errorSec) > 0.5;
+            text += QStringLiteral("\n")
+                + (std::fabs(c.errorSec) < 0.1
+                       ? tr("PC clock: on time")
+                       : (c.errorSec > 0 ? tr("PC clock: about %1 s fast") : tr("PC clock: about %1 s slow"))
+                             .arg(std::fabs(c.errorSec), 0, 'f', 2))
+                + tr(" (audio delay %1 s taken off)").arg(m_e->audioDelayMs() / 1000.0, 0, 'f', 2);
+        }
     }
+    if (m_clockHint->text() != text)
+        m_clockHint->setText(text);
+
+    const int shift = m_e->timeShiftMs();
+    QString label = tr("Time");
+    if (shift != 0)
+        label = tr("Time shifted %1 s: %2")
+                    .arg(signedSec(shift / 1000.0),
+                         m_e->timeShiftCall().isEmpty() ? tr("average") : m_e->timeShiftCall());
+    if (m_time->text() != label)
+        m_time->setText(label);
+    const int style = (bad ? 1 : 0) | (shift != 0 ? 2 : 0);
+    if (style != m_timeStyle)
+    {
+        m_timeStyle = style;
+        m_clockHint->setStyleSheet(bad ? QStringLiteral("QLabel { color: #ffb050; }") : QString());
+        m_time->setStyleSheet(shift != 0 ? QStringLiteral("QPushButton { background-color: #a08020; color: #000000; }")
+                                         : QString());
+        m_clock->setStyleSheet(shift != 0 ? QStringLiteral("QLabel { color: #ffb050; }") : QString());
+    }
+}
+
+bool FtPanel::decodeAt(QTableWidget *table, int row, FtDecode &d) const
+{
+    const QTableWidgetItem *it = row >= 0 ? table->item(row, 0) : nullptr;
+    const QVariant v = it ? it->data(kRoleDecode) : QVariant();
+    if (!v.canConvert<FtDecode>())
+        return false;
+    d = v.value<FtDecode>();
+    return true;
+}
+
+static QString decodeName(const FtDecode &d)
+{
+    const QString call = QString::fromStdString(ftx::parse(d.msg.toStdString()).from);
+    return call.isEmpty() ? d.msg : call;
+}
+
+void FtPanel::rowMenu(QTableWidget *table, const QPoint &pos)
+{
+    FtDecode d;
+    if (!decodeAt(table, table->rowAt(pos.y()), d))
+        return;
+    QMenu menu(this);
+    QAction *match = menu.addAction(tr("Match this tab's time to %1 (DT %2 s)").arg(decodeName(d), signedSec(d.dt)));
+    match->setEnabled(!m_e->transmitting());
+    QAction *back = menu.addAction(tr("Back to the PC clock's time"));
+    back->setEnabled(m_e->timeShiftMs() != 0 && !m_e->transmitting());
+    QAction *chosen = menu.exec(table->viewport()->mapToGlobal(pos));
+    if (chosen == match)
+        m_e->matchStation(d);
+    else if (chosen == back)
+        m_e->clearTimeShift();
+}
+
+void FtPanel::fillTimeMenu()
+{
+    m_timeMenu->clear();
+    const bool idle = !m_e->transmitting();
+    const FtEngine::ClockCheck c = m_e->clockCheck();
+    const bool good = c.dt.enough() && idle;
+
+    QAction *a = m_timeMenu->addAction(tr("Set the PC clock by the average..."), this, &FtPanel::confirmSetPcClock);
+    a->setObjectName(QStringLiteral("ftSetPcClock"));
+    a->setEnabled(good && ClockSet::supported());
+    if (!ClockSet::supported())
+        a->setToolTip(tr("Setting the clock from here is only available on Windows."));
+    a = m_timeMenu->addAction(tr("Move only this tab's time onto the average"), m_e, &FtEngine::shiftByAverage);
+    a->setObjectName(QStringLiteral("ftShiftAverage"));
+    a->setEnabled(good);
+
+    m_timeMenu->addSeparator();
+    FtDecode d;
+    bool have = false;
+    for (QTableWidget *t : {m_rx->hasFocus() ? m_rx : m_band, m_rx->hasFocus() ? m_band : m_rx})
+        if (!have && t->selectionModel()->hasSelection())
+            have = decodeAt(t, t->currentRow(), d);
+    a = m_timeMenu->addAction(have ? tr("Match this tab's time to %1 (DT %2 s)").arg(decodeName(d), signedSec(d.dt))
+                                   : tr("Match this tab's time to a station (select its line first)"),
+                              this,
+                              [this, d]() { m_e->matchStation(d); });
+    a->setObjectName(QStringLiteral("ftMatchStation"));
+    a->setEnabled(have && idle);
+    a = m_timeMenu->addAction(tr("Back to the PC clock's time"), m_e, &FtEngine::clearTimeShift);
+    a->setObjectName(QStringLiteral("ftTimeBack"));
+    a->setEnabled(m_e->timeShiftMs() != 0 && idle);
+
+    m_timeMenu->addSeparator();
+    a = m_timeMenu->addAction(
+        tr("The PC clock is right: measure the audio delay..."), this, &FtPanel::confirmMeasureDelay);
+    a->setObjectName(QStringLiteral("ftMeasureDelay"));
+    a->setEnabled(good);
+}
+
+void FtPanel::confirmSetPcClock()
+{
+    const FtEngine::ClockCheck c = m_e->clockCheck();
+    if (!c.dt.enough())
+        return;
+    QString text = (c.errorSec > 0 ? tr("Move the PC clock back by %1 s?") : tr("Move the PC clock forward by %1 s?"))
+                       .arg(std::fabs(c.errorSec), 0, 'f', 2);
+    text += QStringLiteral("\n\n")
+        + tr("From the average DT of %n station(s), good to about 0.1 s. Windows asks for administrator rights. "
+             "Windows' own time service may set the clock again later.",
+             "",
+             c.dt.used);
+    const bool unmeasured = m_e->audioDelayMs() == 0.0;
+    if (unmeasured)
+        text += QStringLiteral("\n\n")
+            + tr("The audio delay (radio to this program, often 0.1 to 0.5 s) is not measured, so it would go into "
+                 "the clock and you would transmit late by that much. Better: synchronise the PC clock over the "
+                 "internet once, then use Time > The PC clock is right: measure the audio delay.");
+    QMessageBox box(unmeasured ? QMessageBox::Warning : QMessageBox::Question,
+                    tr("Set the PC clock"),
+                    text,
+                    QMessageBox::NoButton,
+                    this);
+    QPushButton *yes = box.addButton(unmeasured ? tr("Set it anyway") : tr("Set the clock"), QMessageBox::AcceptRole);
+    QPushButton *no = box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(unmeasured ? no : yes);
+    box.exec();
+    if (box.clickedButton() == yes)
+        m_e->setPcClockFromAverage();
+}
+
+void FtPanel::confirmMeasureDelay()
+{
+    const FtEngine::ClockCheck c = m_e->clockCheck();
+    if (!c.dt.enough())
+        return;
+    const double ms = std::max(0.0, (c.dt.average - ftx::nominalDt(m_e->mode())) * 1000.0);
+    const QString text
+        = tr("Set the audio delay to %1 ms (now %2 ms)?").arg(ms, 0, 'f', 0).arg(m_e->audioDelayMs(), 0, 'f', 0)
+        + QStringLiteral("\n\n")
+        + tr("Only do this when the PC clock has just been synchronised over the internet. The WWV Time tab uses the "
+             "same value and measures it more exactly (Calibrate delay). It is kept for this radio.");
+    if (QMessageBox::question(this, tr("Audio delay"), text) == QMessageBox::Yes)
+        m_e->measureAudioDelay();
 }
 
 void FtPanel::addRow(

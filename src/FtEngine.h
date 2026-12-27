@@ -20,16 +20,19 @@
 
 #include "ModemEngine.h"
 #include "audioresampler.h"
+#include "ftxclock.h"
 #include "ftxqso.h"
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QMetaType>
 #include <QSet>
 #include <QStringList>
 #include <QTimer>
 #include <QVector>
 #include <deque>
+#include <functional>
 #include <map>
 #include <vector>
 
@@ -45,6 +48,12 @@ struct FtDecode
     QString msg;
     int ap = 0; // WSJT-X a-priori type (0 none)
     double qual = 1.0;
+    int shiftMs = 0; // the tab's time shift when it was decoded (see FtEngine::timeShiftMs)
+    // DT by the PC clock, whatever the tab's shift was.
+    double pcDt() const
+    {
+        return dt - shiftMs / 1000.0;
+    }
 };
 Q_DECLARE_METATYPE(FtDecode)
 
@@ -59,7 +68,8 @@ struct FtJob
     int qsoProgress = 0;
     bool ap = true;
     QByteArray myCall, hisCall, hisGrid;
-    qint64 deadlineMs = 0; // give up waiting for audio after this (UTC ms)
+    int shiftMs = 0; // slot times are PC time + this
+    qint64 deadlineMs = 0; // give up waiting for audio after this (PC clock, ms)
 };
 Q_DECLARE_METATYPE(FtJob)
 
@@ -255,7 +265,36 @@ public:
         return m_slotState;
     }
     double txProgress() const;
-    bool clockHint(double &medianDt, int &count) const;
+
+    // ---- time: what the received DTs say about the PC clock (engine/ftxclock.h)
+    struct ClockCheck
+    {
+        ftx::DtAverage::Result dt; // average DT by the PC clock, audio delay still in it
+        double errorSec = 0.0; // PC clock error with the audio delay taken off, + = fast
+    };
+    ClockCheck clockCheck();
+    // The time the audio takes to get here, as measured on the WWV Time tab (0: not measured).
+    double audioDelayMs() const
+    {
+        return m_audioDelayMs;
+    }
+    // This tab's time is the PC clock plus this (ms): receive periods and transmissions move with
+    // it, the PC clock does not. 0 at start-up; the call is the station matched ("" = the average).
+    int timeShiftMs() const
+    {
+        return m_shiftMs;
+    }
+    QString timeShiftCall() const
+    {
+        return m_shiftCall;
+    }
+    qint64 nowMs() const
+    {
+        return QDateTime::currentMSecsSinceEpoch() + m_shiftMs;
+    }
+    static constexpr int kMaxShiftMs = 3500;
+    // Sets the PC clock (tests put their own here).
+    std::function<bool(qint64 ms, QString *error)> clockSetter;
     QString lastDecodeInfo() const
     {
         return m_lastPassInfo;
@@ -295,6 +334,16 @@ public slots:
     void generateStdMessages();
     void callCq(); // Tx6 next (the CQ button)
     void clearDx();
+    // Move this tab's time onto one station (far off the others), or onto the average.
+    bool matchStation(const FtDecode &d);
+    bool shiftByAverage();
+    void clearTimeShift();
+    // Move the PC clock by the average (asks Windows for administrator rights).
+    bool setPcClockFromAverage();
+    // The PC clock is known to be right: what is left of the average is the audio delay.
+    bool measureAudioDelay();
+    void setAudioDelayMs(double ms);
+    void setLive(bool live); // false while a WAV is played into the decoders
     // Double-click on a decode. shift: also move the TX frequency (as WSJT-X with Hold Tx Freq).
     bool answer(const FtDecode &d, bool shift);
     // From the TCI client.
@@ -308,6 +357,8 @@ signals:
     void decoded(qint64 slotMs, int mode, QVector<FtDecode> decodes); // new ones of a pass
     void txStarted(qint64 slotMs, double audioHz, QString text);
     void slotChanged();
+    void timeChanged(); // the time shift or the audio delay
+    void audioDelayMeasured(double ms);
     void qsoChanged(); // DX call / grid / reports / next message / Tx texts
     void txEnabledChanged(bool on);
     // The QSO is ready to log (first 73 / RR73 sent, or 73 received after our RR73).
@@ -406,6 +457,17 @@ private:
     bool m_radioTx = false;
 
     std::map<qint64, QSet<QString>> m_seen; // per slot: messages already shown
-    std::deque<double> m_recentDt;
+    ftx::DtAverage m_dtAverage;
+    double m_audioDelayMs = 0.0;
+    bool m_live = true;
+    int m_shiftMs = 0;
+    QString m_shiftCall;
+    bool applyShift(double ms, const QString &call);
+    QString delayNote() const;
+    void clockStepped();
+    void watchPcClock();
+    QElapsedTimer m_mono; // the PC clock is watched against this one for jumps
+    qint64 m_monoLast = 0;
+    qint64 m_wallLast = 0;
     QString m_lastPassInfo;
 };

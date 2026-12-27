@@ -8,7 +8,7 @@ QT += widgets websockets network
 CONFIG += c++17
 CONFIG -= console
 
-VERSION = 1.0.1
+VERSION = 1.0.2
 DEFINES += APP_VERSION=\\\"$$VERSION\\\"
 
 win32 {
@@ -93,6 +93,7 @@ HEADERS += \
     engine/ctydat.h \
     engine/workedb4.h \
     engine/gridstate.h \
+    engine/ftxclock.h \
     engine/ftxqso.h \
     engine/fttxsource.h \
     src/WsprEngine.h \

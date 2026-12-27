@@ -234,6 +234,113 @@ int main(int argc, char **argv)
         air.sigs.clear();
     }
 
+    // ---- 1b. The average DT, matching a station, setting the PC clock
+    std::printf("DT average and time shift\n");
+    {
+        got.clear();
+        const char *calls[] = {"CQ K1AA FN42", "CQ K2BB FN30", "CQ K3CC FM19", "CQ K4DD EM73", "CQ K5EE EM12"};
+        const auto playSlot = [&](ftx::Mode m, double lateMs, bool odd)
+        {
+            const int mode = m == ftx::Mode::FT4 ? 4 : 8;
+            const qint64 slot = ftx::slotStart(m, QDateTime::currentMSecsSinceEpoch()) + ftx::periodMs(m); // PC clock
+            const double at = double(slot) + 1000.0 * ftx::info(m).txDelaySec + lateMs;
+            for (int i = 0; i < 5; ++i)
+                air.sigs.push_back({qint64(at) + (i - 2) * 20, makeWave(mode, calls[i], 600.0 + 300.0 * i, 0.08)});
+            if (odd)
+                air.sigs.push_back({qint64(at) + 1400, makeWave(mode, "CQ W7LATE DM33", 2400.0, 0.08)});
+        };
+        e.setLive(false); // clears what part 1 left
+        e.setLive(true);
+        playSlot(ftx::Mode::FT8, 300.0, true);
+        CHECK(waitFor([&] { return got.size() >= 6; }, 35000));
+        waitFor([] { return false; }, 1500);
+        FtEngine::ClockCheck c = e.clockCheck();
+        std::printf(
+            "    FT8, all 0.30 s late: average %+.3f, %d used, %d left out\n", c.dt.average, c.dt.used, c.dt.ignored);
+        CHECK(c.dt.used == 5 && c.dt.ignored == 1 && std::fabs(c.dt.average - 0.30) < 0.06);
+        e.setAudioDelayMs(250.0);
+        CHECK(std::fabs(e.clockCheck().errorSec - 0.05) < 0.06);
+        e.setAudioDelayMs(0.0);
+
+        // Match the far-off one: it is then on time here, and so are we for it.
+        FtDecode late;
+        for (const FtDecode &d : got)
+            if (d.msg.contains(QStringLiteral("W7LATE")))
+                late = d;
+        CHECK(late.dt > 1.5);
+        CHECK(e.matchStation(late));
+        std::printf("    W7LATE at DT %+.2f: shift %d ms\n", late.dt, e.timeShiftMs());
+        CHECK(std::abs(e.timeShiftMs() + 1700) < 80 && e.timeShiftCall() == QStringLiteral("W7LATE"));
+        CHECK(std::abs(e.nowMs() - QDateTime::currentMSecsSinceEpoch() - e.timeShiftMs()) < 20);
+        air.sigs.clear();
+        got.clear();
+        playSlot(ftx::Mode::FT8, 300.0, true);
+        CHECK(waitFor([&] { return got.size() >= 6; }, 40000));
+        for (const FtDecode &d : got)
+            if (d.msg.contains(QStringLiteral("W7LATE")))
+            {
+                std::printf("    shifted: W7LATE at DT %+.2f, by the PC clock %+.2f\n", d.dt, d.pcDt());
+                CHECK(std::fabs(d.dt) < 0.1 && std::fabs(d.pcDt() - 1.7) < 0.1);
+            }
+        waitFor([] { return false; }, 1500);
+        CHECK(std::fabs(e.clockCheck().dt.average - 0.30) < 0.06); // the shift does not bend the average
+
+        // The transmission starts by the shifted time too.
+        qint64 txSlot = 0;
+        const auto con
+            = QObject::connect(&e, &FtEngine::txStarted, [&](qint64 s, double, const QString &) { txSlot = s; });
+        e.setTxFirst(!ftx::isFirstSlot(ftx::Mode::FT8, ftx::slotStart(ftx::Mode::FT8, e.nowMs())));
+        e.callCq();
+        e.setTxEnabled(true);
+        CHECK(waitFor([&] { return txSlot != 0; }, 20000));
+        const qint64 startedAt = QDateTime::currentMSecsSinceEpoch();
+        CHECK(!e.matchStation(late)); // not while transmitting
+        CHECK(waitFor([&] { return !e.transmitting(); }, 20000));
+        e.setTxEnabled(false);
+        QObject::disconnect(con);
+        // First sample above silence after the slot start, by the PC clock.
+        double onAir = 0.0;
+        for (qint64 k = std::max<qint64>(0, qint64(double(txSlot - 3000 - txT0) * kFs / 1000.0));
+             k < qint64(txAudio.size());
+             ++k)
+            if (std::fabs(txAudio[size_t(k)]) > 0.02f)
+            {
+                onAir = double(txT0) + double(k) * 1000.0 / kFs - double(txSlot);
+                break;
+            }
+        std::printf("    Tx keyed %.2f s, signal %.2f s after the nominal period start\n",
+                    double(startedAt - txSlot) / 1000.0,
+                    onAir / 1000.0);
+        CHECK(std::fabs(onAir - 500.0 + e.timeShiftMs()) < 200.0); // the capture is only as fine as its blocks
+        e.clearTimeShift();
+        CHECK(e.timeShiftMs() == 0);
+
+        // Setting the PC clock: the opposite of the error; the average starts again.
+        qint64 asked = 0;
+        e.clockSetter = [&asked](qint64 ms, QString *)
+        {
+            asked = ms;
+            return true;
+        };
+        CHECK(e.setPcClockFromAverage());
+        std::printf("    PC clock asked to move %lld ms\n", static_cast<long long>(asked));
+        CHECK(std::llabs(asked + 300) < 60);
+        CHECK(e.clockCheck().dt.used == 0 && !e.setPcClockFromAverage());
+
+        // FT4: stations exactly on time must read no clock error.
+        e.setMode(ftx::Mode::FT4);
+        air.sigs.clear();
+        got.clear();
+        playSlot(ftx::Mode::FT4, 0.0, false);
+        waitFor([&] { return got.size() >= 5; }, 20000);
+        waitFor([] { return false; }, 1000);
+        c = e.clockCheck();
+        std::printf("    FT4, on time: average %+.3f, clock error %+.3f\n", c.dt.average, c.errorSec);
+        CHECK(c.dt.used == 5 && std::fabs(c.errorSec) < 0.04);
+        air.sigs.clear();
+        e.callCq();
+    }
+
     // ---- 2. FT4 QSO, we call CQ
     std::printf("FT4 QSO with Auto Seq\n");
     e.setMode(ftx::Mode::FT4);

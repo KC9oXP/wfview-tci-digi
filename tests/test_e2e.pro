@@ -84,6 +84,7 @@ HEADERS += \
     ../engine/ctydat.h \
     ../engine/workedb4.h \
     ../engine/gridstate.h \
+    ../engine/ftxclock.h \
     ../engine/ftxqso.h \
     ../engine/fttxsource.h \
     ../src/WsprEngine.h \

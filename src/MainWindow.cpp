@@ -461,6 +461,10 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     connect(m_audio, &AudioHub::audio, m_sstv, &ModemEngine::pushAudio);
     connect(m_audio, &AudioHub::audio, m_wspr, &ModemEngine::pushAudio);
     connect(m_audio, &AudioHub::audio, m_ft, &ModemEngine::pushAudio);
+    // The audio delay of this radio, measured on the WWV Time tab or here, serves both.
+    m_ft->setAudioDelayMs(m_wwv->audioDelayMs());
+    connect(m_wwv, &WwvEngine::settingsChanged, m_ft, [this]() { m_ft->setAudioDelayMs(m_wwv->audioDelayMs()); });
+    connect(m_ft, &FtEngine::audioDelayMeasured, m_wwv, &WwvEngine::setAudioDelayMs);
     connect(m_audio, &AudioHub::audio, m_amtor, &ModemEngine::pushAudio);
     connect(m_audio, &AudioHub::audio, m_navtex, &NavtexEngine::pushAudio);
     connect(m_audio, &AudioHub::audio, m_wefax, &WefaxEngine::pushAudio);
@@ -483,6 +487,7 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
             [this](bool playing, double)
             {
                 m_wwv->setLive(!playing); // a recording says nothing about the PC clock
+                m_ft->setLive(!playing);
                 updateAudioStatus();
             });
     connect(m_audio, &AudioHub::recordingChanged, this, [this](bool, double) { updateAudioStatus(); });

@@ -378,8 +378,20 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   to the program; see [Building](#building).
 - **Over the one TCI link:** no virtual audio cables and no separate CAT, as with the other tabs.
   Stock WSJT-X has no TCI.
-- **The PC clock must be right to well under a second.** The tab shows the median DT of the
-  stations heard and warns past 0.5 s; the WWV Time tab can check and set the clock.
+- **The PC clock must be right to well under a second.** The tab keeps the average DT of the
+  stations heard in the last 5 minutes (each counts once, stations far from the rest are left out)
+  and warns when the clock is more than 0.5 s off. The **Time** button (this tab only; the other
+  tabs stay on the PC clock) can:
+  - *Set the PC clock by the average* (5 stations or more; Windows, asks for administrator rights).
+    Good to about 0.1 s; the WWV Time tab is more exact.
+  - *Move only this tab's time onto the average* (any system, no administrator rights).
+  - *Match this tab's time to a station* whose clock is far off (also with a right-click on its
+    line): receive periods and your transmissions move onto its time, so it can hear you. The
+    button turns amber and shows the shift; *Back to the PC clock's time* ends it. Others then see
+    you as far off as that station. It is never kept for the next start.
+  - *Measure the audio delay*: DT also contains the time the audio takes from the radio through
+    wfview (0.1 to 0.5 s). It is taken off once it is measured, here or with *Calibrate delay* on
+    the WWV Time tab (the same value, kept per radio), while the PC clock is known to be right.
 - **Band Activity** (left) shows every decode, with a line between periods; **Rx Frequency**
   (right) the decodes near your Rx frequency, everything to or from you and the station you work,
   and your own transmissions. Colours as in WSJT-X: green CQ, red calling you, yellow your
@@ -969,7 +981,10 @@ g++ -std=c++17 -O2 -Iengine tests/test_rsid.cpp engine/rsidcore.cpp engine/spect
 g++ -std=c++17 -O2 -Iengine tests/test_wspr.cpp engine/wsprcore.cpp engine/wsprd/*.cpp -o test_wspr
 # FT8/FT4 message parsing and WSJT-X's QSO sequencing (both sides of a QSO, double-clicks)
 g++ -std=c++17 -O2 -Iengine tests/test_ftxqso.cpp -o test_ftxqso
-# FT8/FT4 engine in real time with the library (~1.5 min): decodes WSJT-X-made signals, then a
+# The average of the received DTs (one value per station, far-off ones left out)
+g++ -std=c++17 -O2 -Iengine tests/test_ftxclock.cpp -o test_ftxclock
+# FT8/FT4 engine in real time with the library (~3.5 min): decodes WSJT-X-made signals, the DT
+# average and time shift, then a
 # whole FT4 QSO with Auto Seq, every transmission decoded again (copy ftx/ftx_tx next to it)
 qmake ../tests/test_ftengine.pro && make && ./test_ftengine
 # cty.dat countries, worked before from ADIF, WSJT-X's highlight list and WSJT-X.ini colours

@@ -80,6 +80,7 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QMenu>
 #include <QPushButton>
 #include <QSettings>
 #include <QSlider>
@@ -2842,6 +2843,40 @@ static void runFtPanel()
         QCoreApplication::sendEvent(wf, &ev);
         std::printf("  right-click: Tx %d -> %d Hz\n", qRound(before), qRound(ft.txHz()));
         CHECK(std::fabs(ft.txHz() - before) > 100.0 );
+    }
+    // The Time menu: too few stations for the average; a selected station can be matched and undone.
+    {
+        auto *time = panel.findChild<QPushButton *>(QStringLiteral("ftTime"));
+        auto *menu = panel.findChild<QMenu *>(QStringLiteral("ftTimeMenu"));
+        CHECK(time && menu);
+        if (time && menu)
+        {
+            const auto act = [menu](const char *name) -> QAction *
+            {
+                emit menu->aboutToShow();
+                return menu->findChild<QAction *>(QLatin1String(name));
+            };
+            CHECK(act("ftSetPcClock") && !act("ftSetPcClock")->isEnabled());
+            CHECK(!act("ftShiftAverage")->isEnabled() && !act("ftMeasureDelay")->isEnabled());
+            CHECK(!act("ftTimeBack")->isEnabled());
+            FtDecode late = cq;
+            late.dt = 1.8;
+            late.msg = QStringLiteral("CQ W7LATE DM33");
+            emit ft.decoded(slot, 0, QVector<FtDecode> {late});
+            QCoreApplication::processEvents();
+            band->selectRow(band->rowCount() - 1);
+            QAction *m = act("ftMatchStation");
+            CHECK(m && m->isEnabled() && m->text().contains(QStringLiteral("W7LATE")));
+            if (m)
+                m->trigger();
+            std::printf("  time button: \"%s\"\n", qPrintable(time->text()));
+            CHECK(ft.timeShiftMs() == -1800 && time->text().contains(QStringLiteral("W7LATE")));
+            QAction *b = act("ftTimeBack");
+            CHECK(b && b->isEnabled());
+            if (b)
+                b->trigger();
+            CHECK(ft.timeShiftMs() == 0 && !time->text().contains(QStringLiteral("W7LATE")));
+        }
     }
     // FT4 and back; the mode is saved.
     mode->setCurrentIndex(1);

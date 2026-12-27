@@ -15,6 +15,7 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QMenu;
 class QProgressBar;
 class QPushButton;
 class QRadioButton;
@@ -59,6 +60,9 @@ private slots:
     void addTx(qint64 slotMs, double hz, const QString &text);
     void rowActivated(QTableWidget *table, int row);
     void editOptions();
+    void syncTime();
+    void fillTimeMenu();
+    void rowMenu(QTableWidget *table, const QPoint &pos);
 
 private:
     QWidget *buildTop();
@@ -128,6 +132,13 @@ private:
     QLabel *m_status = nullptr;
     QLabel *m_info = nullptr;
     QLabel *m_clockHint = nullptr;
+    QPushButton *m_time = nullptr;
+    QMenu *m_timeMenu = nullptr;
+    int m_timeStyle = -1;
+    // The decode in the selected row of either pane (false: none).
+    bool decodeAt(QTableWidget *table, int row, FtDecode &d) const;
+    void confirmSetPcClock();
+    void confirmMeasureDelay();
 
     // Last looks applied, so the 4-a-second clock does not restyle widgets that did not change.
     int m_barState = -1;
