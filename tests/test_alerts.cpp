@@ -82,8 +82,22 @@ int main()
         w.myCall = "KC9OXP";
         CHECK(show(w.ft("KC9OXP WL7OU BP51")) == "C:WL7OU ");
         CHECK(show(w.ft("KC9OXP WL7OU -15")) == "C:WL7OU ");
-        CHECK(w.ft("KC9OXP WL7OU RR73").empty());
-        CHECK(w.ft("KC9OXP WL7OU 73").empty());
+        // Anything with my call in it counts; a sign-off is marked as one.
+        for (const char *m : {"KC9OXP WL7OU RR73", "KC9OXP WL7OU 73", "KC9OXP WL7OU RRR"})
+            CHECK(show(w.ft(m)) == "C:WL7OU " && w.ft(m)[0].signoff);
+        for (const char *m : {"KC9OXP WL7OU", "KC9OXP WL7OU R BP51", "KC9OXP WL7OU R-10", "KC9OXP WL7OU 559 AK",
+                              "KC9OXP WL7OU 2A AK", "KC9OXP WL7OU R 1B MI", "TU; KC9OXP WL7OU R 559 AK",
+                              "W1AW RR73; KC9OXP <WL7OU> -10"})
+            CHECK(show(w.ft(m)) == "C:WL7OU " && !w.ft(m).empty());
+        CHECK(!w.ft("KC9OXP WL7OU -10")[0].signoff);
+        CHECK(show(w.ft("KC9OXP RR73; W1AW <WL7OU> -10")) == "C:WL7OU ");
+        CHECK(show(w.ft("<KC9OXP> PJ4/K1ABC RR73")) == "C:PJ4/K1ABC ");
+        CHECK(show(w.ft("KC9OXP <...> -10")) == "C: ");
+        CHECK(show(w.ft("KC9OXP TNX 73")) == "C: ");
+        // My own messages.
+        for (const char *m : {"CQ KC9OXP EN71", "CQ DX KC9OXP EN71", "WL7OU KC9OXP RR73", "<...> KC9OXP -10",
+                              "WL7OU KC9OXP R 559 IN", "DE KC9OXP"})
+            CHECK(w.ft(m).empty());
         CHECK(w.ft("CQ WL7OU BP51").empty());
         CHECK(w.ft("K1ABC WL7OU -15").empty());
         CHECK(w.ft("WL7OU KC9OXP EN71").empty());
@@ -113,10 +127,12 @@ int main()
     }
     std::printf("Clips\n");
     {
-        CHECK(join(clips(Calling, "WL7OU")) == "w l 7 o u is_calling_you");
-        CHECK(join(clips(Watched, "KC9OXP/P")) == "k c 9 o x p portable heard");
-        CHECK(join(clips(Calling, "VE3/W1AW")) == "v e 3 slash w 1 a w is_calling_you");
-        CHECK(join(clips(Calling, "")) == "station_calling_you");
+        CHECK(join(clips(Calling, "WL7OU", true)) == "w l 7 o u is_calling_you");
+        CHECK(join(clips(Watched, "KC9OXP/P", true)) == "k c 9 o x p portable heard");
+        CHECK(join(clips(Calling, "VE3/W1AW", true)) == "v e 3 slash w 1 a w is_calling_you");
+        CHECK(join(clips(Calling, "", true)) == "station_calling_you");
+        CHECK(join(clips(Calling, "WL7OU", false)) == "calling_you");
+        CHECK(join(clips(Watched, "WL7OU", false)) == "watched_call_heard");
         CHECK(morseText(Calling, "WL7OU", "KC9OXP") == "WL7OU" && morseText(Calling, "", "KC9OXP") == "KC9OXP");
         CHECK(morseText(NoPower, "", "KC9OXP").empty());
     }

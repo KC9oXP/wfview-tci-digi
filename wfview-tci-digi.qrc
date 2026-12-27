@@ -38,6 +38,8 @@
         <file alias="sounds/man/a.wav">resources/sounds/man/a.wav</file>
         <file alias="sounds/man/b.wav">resources/sounds/man/b.wav</file>
         <file alias="sounds/man/c.wav">resources/sounds/man/c.wav</file>
+        <file alias="sounds/man/calling_you.wav">resources/sounds/man/calling_you.wav</file>
+        <file alias="sounds/man/watched_call_heard.wav">resources/sounds/man/watched_call_heard.wav</file>
         <file alias="sounds/man/connection_lost.wav">resources/sounds/man/connection_lost.wav</file>
         <file alias="sounds/man/d.wav">resources/sounds/man/d.wav</file>
         <file alias="sounds/man/e.wav">resources/sounds/man/e.wav</file>
@@ -85,6 +87,8 @@
         <file alias="sounds/woman/a.wav">resources/sounds/woman/a.wav</file>
         <file alias="sounds/woman/b.wav">resources/sounds/woman/b.wav</file>
         <file alias="sounds/woman/c.wav">resources/sounds/woman/c.wav</file>
+        <file alias="sounds/woman/calling_you.wav">resources/sounds/woman/calling_you.wav</file>
+        <file alias="sounds/woman/watched_call_heard.wav">resources/sounds/woman/watched_call_heard.wav</file>
         <file alias="sounds/woman/connection_lost.wav">resources/sounds/woman/connection_lost.wav</file>
         <file alias="sounds/woman/d.wav">resources/sounds/woman/d.wav</file>
         <file alias="sounds/woman/e.wav">resources/sounds/woman/e.wav</file>

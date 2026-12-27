@@ -68,6 +68,7 @@
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
 #include <QKeyEvent>
@@ -3348,6 +3349,7 @@ static void runSoundAlerts()
                            box("alertCallingModeFT")->click();
                            CHECK(hint->isHidden());
                            box("alertCallingChime")->click();
+                           CHECK(box("alertCallingSpell")->isEnabled() && !box("alertWatchedSpell")->isEnabled());
                            CHECK(!dlg->findChild<QCheckBox *>(QStringLiteral("alertNoPowerMorse")));
                            test->click(); // silent here; must not crash
                            if (g_alertShots.size())
@@ -3362,9 +3364,32 @@ static void runSoundAlerts()
     everything();
     std::printf("  heard: %s\n", qPrintable(got.join(QLatin1Char(' '))));
     CHECK(got == QStringList{QStringLiteral("0:WL7OU")}); // only calling, only FT8
-    ftMsg("KC9OXP WL7OU -12");
+    // Every message to me sounds, the same station's too; my own and other people's do not.
+    for (const char *m : {"KC9OXP WL7OU -12", "KC9OXP WL7OU -12", "KC9OXP WL7OU RR73", "KC9OXP <...> -10"})
+        ftMsg(m);
+    ftMsg("WL7OU KC9OXP R-10");
+    ftMsg("W1AW WL7OU -10");
     pump(100);
-    CHECK(got.size() == 1); // the same station again: once
+    CHECK(got.size() == 5 && got.last() == QStringLiteral("0:"));
+    {
+        AlertConfig once = al->config();
+        CHECK(!once.ftFirstOnly && !once.rows[alerts::Calling].spell);
+        once.ftFirstOnly = true;
+        al->setConfig(once);
+        got.clear();
+        for (const char *m : {"KC9OXP WL7OU BP51", "KC9OXP WL7OU -12", "KC9OXP K7XYZ RR73"})
+            ftMsg(m);
+        pump(100);
+        CHECK(got == QStringList{QStringLiteral("0:WL7OU")});
+        once.ftFirstOnly = false;
+        al->setConfig(once);
+        // The callsign in phonetics is an option of its own: without it the voice is much shorter.
+        once.rows[alerts::Calling].chime = false;
+        const auto length = [&]() { return SoundAlerts::render(once, alerts::Calling, QStringLiteral("WL7OU"), QString()).size(); };
+        const auto shortOne = length();
+        once.rows[alerts::Calling].spell = true;
+        CHECK(shortOne > 0 && length() > 3 * shortOne);
+    }
 
     AlertConfig c = al->config();
     c.watch = QStringLiteral("VK9* W1AW");
@@ -3399,6 +3424,9 @@ static void runSoundAlerts()
     emit cw->textAppended(QStringLiteral("KC9OXP DE K7XYZ K "));
     pump(700);
     CHECK(got.isEmpty());
+    al->trigger(alerts::Calling, QStringLiteral("K7XYZ"), QStringLiteral("CW")); // a call does not wait
+    CHECK(got == QStringList{QStringLiteral("0:K7XYZ")});
+    got.clear();
     al->trigger(alerts::NoPower);
     CHECK(got == QStringList{QStringLiteral("6:")});
     CHECK(waitFor([&] { return !client->radioTransmitting() && got.size() == 2; }, 20000));
@@ -3407,7 +3435,10 @@ static void runSoundAlerts()
     // The sounds: every clip is there, and the volume works.
     AlertConfig r;
     for (AlertConfig::Row &row : r.rows)
+    {
         row.voice = true;
+        row.spell = true;
+    }
     r.volume = 100;
     const double perSec = 2.0 * SoundAlerts::sampleRate;
     for (const char *voice : {"man", "woman"})
@@ -3452,6 +3483,111 @@ static void runSoundAlerts()
     m.volume = 100;
     const QByteArray cwPcm = SoundAlerts::render(m, alerts::Calling, QStringLiteral("PARIS"), QString());
     CHECK(std::abs(cwPcm.size() / perSec - 0.25 - 46 * 1.2 / 25) < 0.15); // PARIS: 43 dits + the last letter space
+
+    // Own sounds: a file per alert, an own voice folder; what cannot be used falls back to the built-in one.
+    {
+        const QDir own(tmp.filePath(QStringLiteral("t\u00f6ne")));
+        QDir().mkpath(own.path());
+        const auto tone = [&](const QString &name, int rate, double sec)
+        {
+            std::vector<float> x(size_t(rate * sec));
+            for (size_t i = 0; i < x.size(); ++i)
+                x[i] = float(0.5 * std::sin(2 * 3.14159265 * 440 * double(i) / rate));
+            WavWriter f;
+            CHECK(f.open(own.filePath(name).toUtf8().toStdString(), rate));
+            f.write(x.data(), x.size());
+            f.close();
+            return own.filePath(name);
+        };
+        const double pad = 0.25;
+        const auto secs = [&](const QByteArray &b) { return b.size() / perSec - pad; };
+        AlertConfig o;
+        o.volume = 100;
+        o.rows[alerts::Logged].chime = true;
+        o.chimeFile[alerts::Logged] = tone(QStringLiteral("chime.wav"), 44100, 2.0);
+        QStringList bad;
+        const QByteArray mineOwn = SoundAlerts::render(o, alerts::Logged, QString(), QString(), &bad);
+        std::printf("  own chime: %.3f s, peak %d\n", secs(mineOwn), peak(mineOwn));
+        CHECK(std::abs(secs(mineOwn) - 2.0) < 0.02 && std::abs(peak(mineOwn) - 16384) < 700 && bad.isEmpty());
+        o.chimeFile[alerts::Logged] = tone(QStringLiteral("long.wav"), 8000, 40.0);
+        CHECK(std::abs(secs(SoundAlerts::render(o, alerts::Logged, QString(), QString())) - 30.0) < 0.1);
+        // gone, or not a WAV: the built-in chime, and told
+        o.chimeFile[alerts::Logged].clear();
+        const QByteArray builtIn = SoundAlerts::render(o, alerts::Logged, QString(), QString());
+        QFile junk(own.filePath(QStringLiteral("junk.wav")));
+        CHECK(junk.open(QIODevice::WriteOnly) && junk.write("not a sound") > 0);
+        junk.close();
+        for (const QString &f : {own.filePath(QStringLiteral("gone.wav")), junk.fileName()})
+        {
+            o.chimeFile[alerts::Logged] = f;
+            bad.clear();
+            CHECK(SoundAlerts::render(o, alerts::Logged, QString(), QString(), &bad) == builtIn && bad.size() == 1);
+        }
+        // the voice: an own "Calling you"; with phonetics the folder's letters, the rest built-in
+        o.rows[alerts::Calling].voice = true;
+        o.voiceFile[alerts::Calling] = tone(QStringLiteral("calling.wav"), 48000, 1.5);
+        CHECK(std::abs(secs(SoundAlerts::render(o, alerts::Calling, QStringLiteral("K1A"), QString())) - 1.5) < 0.02);
+        o.rows[alerts::Calling].spell = true;
+        const double before = secs(SoundAlerts::render(o, alerts::Calling, QStringLiteral("K1A"), QString()));
+        const QDir set(tmp.filePath(QStringLiteral("set")));
+        QDir().mkpath(set.path());
+        const int written = SoundAlerts::exportVoice(QStringLiteral("man"), set.path());
+        std::printf("  voice set: %d files\n", written);
+        CHECK(written == 49 && SoundAlerts::exportVoice(QStringLiteral("man"), set.path()) == 0);
+        o.voiceFolder = set.path();
+        CHECK(std::abs(secs(SoundAlerts::render(o, alerts::Calling, QStringLiteral("K1A"), QString())) - before) < 0.01);
+        CHECK(QFile::remove(set.filePath(QStringLiteral("k.wav"))) && QFile::remove(set.filePath(QStringLiteral("a.wav"))));
+        CHECK(QFile::copy(tone(QStringLiteral("k.wav"), 22050, 3.0), set.filePath(QStringLiteral("k.wav"))));
+        bad.clear();
+        CHECK(secs(SoundAlerts::render(o, alerts::Calling, QStringLiteral("K1A"), QString(), &bad)) > before + 2.0
+              && bad.isEmpty());
+        // kept in the settings
+        QSettings s2(tmp.filePath(QStringLiteral("own.ini")), QSettings::IniFormat);
+        o.save(&s2);
+        AlertConfig o2;
+        o2.load(&s2);
+        CHECK(o2.voiceFolder == o.voiceFolder && o2.voiceFile[alerts::Calling] == o.voiceFile[alerts::Calling]
+              && o2.chimeFile[alerts::Logged] == o.chimeFile[alerts::Logged] && o2.rows[alerts::Calling].spell);
+        // the window: a bad file is told and keeps it open, a good one is taken
+        AlertConfig keep = al->config();
+        QTimer::singleShot(300,
+                           &w,
+                           [&]()
+                           {
+                               auto *dlg = QApplication::activeModalWidget();
+                               auto *btn = dlg ? dlg->findChild<QPushButton *>(QStringLiteral("alertsOwn")) : nullptr;
+                               CHECK(btn);
+                               QTimer::singleShot(
+                                   300,
+                                   &w,
+                                   [&]()
+                                   {
+                                       auto *d = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                                       CHECK(d && d->objectName() == QStringLiteral("ownSoundsDialog"));
+                                       if (!d)
+                                           return;
+                                       auto *e = d->findChild<QLineEdit *>(QStringLiteral("ownLoggedChime"));
+                                       auto *st = d->findChild<QLabel *>(QStringLiteral("ownStatus"));
+                                       auto *ok = d->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+                                       e->setText(junk.fileName());
+                                       ok->click();
+                                       CHECK(d->isVisible() && st->text().contains(QStringLiteral("WAV")));
+                                       if (g_alertShots.size())
+                                           d->grab().save(QDir(g_alertShots).filePath(QStringLiteral("alerts-own.png")));
+                                       e->setText(QDir::toNativeSeparators(own.filePath(QStringLiteral("chime.wav"))));
+                                       ok->click();
+                                   });
+                               if (btn)
+                                   btn->click();
+                               if (dlg && g_alertShots.size())
+                                   dlg->grab().save(QDir(g_alertShots).filePath(QStringLiteral("alerts-main.png")));
+                               if (auto *d0 = qobject_cast<QDialog *>(dlg))
+                                   d0->accept();
+                           });
+        al->editSettings(&w);
+        CHECK(al->config().chimeFile[alerts::Logged] == own.filePath(QStringLiteral("chime.wav")));
+        al->setConfig(keep);
+    }
 
     // The connection drops: said once. Disconnect by hand: not.
     got.clear();

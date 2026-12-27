@@ -35,10 +35,16 @@ inline bool hasMorse(Event e)
 {
     return e == Calling || e == Watched || e == PictureDone || e == Logged;
 }
-// Worth hearing at once, also while transmitting.
+// Goes ahead of what is waiting.
 inline bool urgent(Event e)
 {
     return e == NoPower || e == LinkLost;
+}
+// Told after a transmission of ours. A call is not: an FT8 decode often comes just as the answer
+// to it starts going out, and would be told a period late.
+inline bool waitsForTx(Event e)
+{
+    return e == PictureStart || e == PictureDone || e == Logged || e == TxStopped;
 }
 
 struct Hit
@@ -46,6 +52,7 @@ struct Hit
     Event event = Calling;
     std::string call; // empty: not known who
     std::string stream; // where it was heard (tick() only)
+    bool signoff = false; // FT8 / FT4: RR73 or 73, the end of a QSO
 };
 
 // The watch list: calls separated by spaces, commas or semicolons; "VK9*" = every call that starts so.
@@ -123,21 +130,51 @@ public:
             if (kv.second.pendingAt >= 0 && nowSec - kv.second.pendingAt >= genericWaitSec)
             {
                 kv.second.pendingAt = -1;
-                out.push_back({Calling, std::string(), kv.first});
+                out.push_back({Calling, std::string(), kv.first, false});
             }
         return out;
     }
 
+    // Every message with your call in it that you did not send yourself, whatever else it says:
+    // grid, report, RR73, 73, contest exchange, Fox / Hound, free text, a caller not known ("<...>").
     std::vector<Hit> ft(const std::string &msg) const
     {
         std::vector<Hit> out;
         const ftx::Message m = ftx::parse(msg);
-        if (!m.standard || !ftx::isCall(m.from) || ftx::sameCall(m.from, myCall))
-            return out;
-        // A sign-off (RR73, 73) ends a QSO; it is not a new call.
-        if (!m.cq && ftx::sameCall(m.to, myCall) && !m.s73 && !m.rr73)
-            add(out, Calling, m.from);
-        if (onWatchList(watch, m.from))
+        std::vector<std::string> w;
+        bool fox = false; // "W1AW RR73; KC9OXP <K1ABC> -10": two stations at once
+        for (std::string x : ftx::words(ftx::upper(msg)))
+        {
+            if (!x.empty() && x.back() == ';')
+            {
+                x.pop_back();
+                fox = fox || x == "RR73";
+                if (x == "TU")
+                    continue; // "TU; KC9OXP W1AW 559 IN"
+            }
+            w.push_back(x);
+        }
+        size_t me = w.size();
+        for (size_t i = 0; i < w.size() && me == w.size(); ++i)
+            if (!myCall.empty() && ftx::sameCall(ftx::stripHash(w[i]), myCall))
+                me = i;
+        const bool mine = me == 1 && !fox && (ftx::isCall(ftx::stripHash(w[0])) || w[0] == "DE" || w[0] == "<...>");
+        if (me < w.size() && !mine && !m.cq)
+        {
+            std::string from;
+            if (fox)
+            {
+                for (const std::string &x : w)
+                    if (x.front() == '<' && ftx::isCall(ftx::stripHash(x)))
+                        from = ftx::stripHash(x);
+            }
+            else if (me + 1 < w.size() && ftx::isCall(ftx::stripHash(w[me + 1])))
+                from = ftx::stripHash(w[me + 1]);
+            add(out, Calling, from);
+            for (const std::string &x : w)
+                out.back().signoff = out.back().signoff || x == "RR73" || x == "73" || x == "RRR";
+        }
+        if (m.standard && ftx::isCall(m.from) && !ftx::sameCall(m.from, myCall) && onWatchList(watch, m.from))
             add(out, Watched, m.from);
         return out;
     }
@@ -160,7 +197,7 @@ private:
         for (const Hit &h : out)
             if (h.event == e && h.call == call)
                 return;
-        out.push_back({e, call, std::string()});
+        out.push_back({e, call, std::string(), false});
     }
 
     void ownCall(Stream &st, const std::string &t, std::int64_t now)
@@ -226,10 +263,15 @@ private:
     std::int64_t m_named = 0;
 };
 
-// The clips that say an alert, in order: "w","l","7","o","u","is_calling_you".
-inline std::vector<std::string> clips(Event e, const std::string &call)
+// The clips that say an alert, in order. spell: with the call, "w","l","7","o","u","is_calling_you";
+// else just "Calling you" / "Watched call heard".
+inline std::vector<std::string> clips(Event e, const std::string &call, bool spell)
 {
     std::vector<std::string> out;
+    if (!spell && e == Calling)
+        return {"calling_you"};
+    if (!spell && e == Watched)
+        return {"watched_call_heard"};
     switch (e)
     {
     case Calling:

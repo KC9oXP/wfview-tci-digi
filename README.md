@@ -634,13 +634,17 @@ type and press Enter; Esc cancels.
   chime, a voice and / or Morse (played in that order): someone is calling you, a call you are watching
   for, SSTV picture starting / received, QSO logged, FT8/FT4 transmit stopped by the watchdog, no output
   power (needs the TX output alarm), connection to wfview lost. The two call alerts also need the modes
-  ticked they are wanted in. The voice (a man or a woman, in English) spells the call: "Whiskey one Alpha
-  Whiskey is calling you". The watch list takes calls and beginnings (`VK9*`). *Test* plays a row as it
-  is ticked. A station is told again only after it has not been heard for 5 minutes (adjustable). In the
-  text modes a call to you is your call followed by `DE` and theirs; your call alone is told as "a
+  ticked they are wanted in. The voice (a man or a woman, in English) says "Calling you", or with *Voice says
+  the callsign in phonetics* ticked "Whiskey one Alpha Whiskey is calling you". *My own sounds...*
+  takes your own WAV files (30 s at most) for any chime or voice, and a folder with your own voice for the
+  phonetics (*Make a set...* writes the built-in clips there under the right names to record over). The
+  watch list takes calls and beginnings (`VK9*`). *Test* plays a row as it
+  is ticked. In FT8/FT4 every message with your call in it sounds, whatever it says, unless
+  *only the first message of each station* is ticked. Otherwise a station is told again only after it has
+  not been heard for 5 minutes (adjustable). In the text modes a call to you is your call followed by `DE` and theirs; your call alone is told as "a
   station is calling you" after 12 s. FT8/FT4 is the most reliable; garbled text can hide a call.
-  Alerts play on a sound device of this computer, never into the transmit audio, and wait until you
-  stop transmitting, except no output power and connection lost. Choose your speakers, not the radio's
+  Alerts play on a sound device of this computer, never into the transmit audio; pictures and
+  logged QSOs wait until you stop transmitting. Choose your speakers, not the radio's
   own USB sound device. Linux needs `paplay` or `aplay`.
 - **TX output alarm** (Options > *TX output alarm...*, on by default): 2.5 s after the
   radio keys for this program, if the highest output wfview reports is below the alarm

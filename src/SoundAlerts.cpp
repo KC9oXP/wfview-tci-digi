@@ -1,7 +1,9 @@
 #include "SoundAlerts.h"
 
 #include "AlertAudio.h"
+#include "audioresampler.h"
 #include "cwtxcore.h"
+#include "wavfile.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -9,7 +11,10 @@
 #include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGridLayout>
@@ -140,14 +145,19 @@ void AlertConfig::load(QSettings *s)
     volume = std::clamp(s->value(QStringLiteral("Volume"), d.volume).toInt(), 0, 100);
     morseWpm = std::clamp(s->value(QStringLiteral("MorseWpm"), d.morseWpm).toInt(), 10, 50);
     device = s->value(QStringLiteral("Device")).toString();
+    voiceFolder = s->value(QStringLiteral("VoiceFolder")).toString();
     onlyInBackground = s->value(QStringLiteral("OnlyInBackground"), false).toBool();
+    ftFirstOnly = s->value(QStringLiteral("FtFirstOnly"), false).toBool();
     repeatMin = std::clamp(s->value(QStringLiteral("RepeatMin"), d.repeatMin).toInt(), 1, 60);
     for (int e = 0; e < alerts::EventCount; ++e)
     {
         s->beginGroup(QLatin1String(kEventKeys[e]));
+        chimeFile[e] = s->value(QStringLiteral("ChimeFile")).toString();
+        voiceFile[e] = s->value(QStringLiteral("VoiceFile")).toString();
         rows[e].chime = s->value(QStringLiteral("Chime"), false).toBool();
         rows[e].voice = s->value(QStringLiteral("Voice"), false).toBool();
         rows[e].morse = alerts::hasMorse(Event(e)) && s->value(QStringLiteral("Morse"), false).toBool();
+        rows[e].spell = hasModes(Event(e)) && s->value(QStringLiteral("Spell"), false).toBool();
         const QStringList m = s->value(QStringLiteral("Modes")).toStringList();
         rows[e].modes = QSet<QString>(m.begin(), m.end());
         s->endGroup();
@@ -165,11 +175,15 @@ void AlertConfig::save(QSettings *s) const
     s->setValue(QStringLiteral("Volume"), volume);
     s->setValue(QStringLiteral("MorseWpm"), morseWpm);
     s->setValue(QStringLiteral("Device"), device);
+    s->setValue(QStringLiteral("VoiceFolder"), voiceFolder);
     s->setValue(QStringLiteral("OnlyInBackground"), onlyInBackground);
     s->setValue(QStringLiteral("RepeatMin"), repeatMin);
+    s->setValue(QStringLiteral("FtFirstOnly"), ftFirstOnly);
     for (int e = 0; e < alerts::EventCount; ++e)
     {
         s->beginGroup(QLatin1String(kEventKeys[e]));
+        s->setValue(QStringLiteral("ChimeFile"), chimeFile[e]);
+        s->setValue(QStringLiteral("VoiceFile"), voiceFile[e]);
         s->setValue(QStringLiteral("Chime"), rows[e].chime);
         s->setValue(QStringLiteral("Voice"), rows[e].voice);
         if (alerts::hasMorse(Event(e)))
@@ -179,6 +193,7 @@ void AlertConfig::save(QSettings *s) const
             QStringList m(rows[e].modes.begin(), rows[e].modes.end());
             m.sort();
             s->setValue(QStringLiteral("Modes"), m);
+            s->setValue(QStringLiteral("Spell"), rows[e].spell);
         }
         s->endGroup();
     }
@@ -247,6 +262,7 @@ void SoundAlerts::setConfig(const AlertConfig &c)
     m_calls.watch = alerts::watchList(m_cfg.watch.toStdString());
     m_calls.clear();
     m_limit.clear();
+    m_toldProblems.clear();
     if (!m_cfg.on)
         m_queue.clear();
 }
@@ -281,11 +297,14 @@ void SoundAlerts::hits(const std::vector<alerts::Hit> &list, const QString &mode
             told.insert(call);
         else if (h.event == alerts::Watched && told.contains(call))
             continue;
-        trigger(h.event, call, m);
+        const bool ftCall = h.event == alerts::Calling && m == QLatin1String("FT");
+        if (ftCall && m_cfg.ftFirstOnly && h.signoff)
+            continue; // the end of a QSO is not a new call
+        trigger(h.event, call, m, ftCall && !m_cfg.ftFirstOnly);
     }
 }
 
-void SoundAlerts::trigger(Event e, const QString &call, const QString &mode)
+void SoundAlerts::trigger(Event e, const QString &call, const QString &mode, bool always)
 {
     if (!wants(e))
         return;
@@ -297,7 +316,8 @@ void SoundAlerts::trigger(Event e, const QString &call, const QString &mode)
     if (m_cfg.onlyInBackground && QApplication::activeWindow())
         return;
     if (hasModes(e)
-        && !m_limit.due(e, call.toStdString(), QDateTime::currentSecsSinceEpoch(), m_cfg.repeatMin * 60))
+        && !m_limit.due(e, call.toStdString(), QDateTime::currentSecsSinceEpoch(), m_cfg.repeatMin * 60)
+        && !always)
         return;
     const Waiting w{e, call, QDateTime::currentMSecsSinceEpoch()};
     if (alerts::urgent(e))
@@ -316,10 +336,21 @@ void SoundAlerts::next()
         m_queue.removeFirst();
     if (m_queue.isEmpty() || m_audio->busy())
         return;
-    if (!alerts::urgent(m_queue.first().event) && m_transmitting && m_transmitting())
-        return; // tick() looks again
-    const Waiting w = m_queue.takeFirst();
-    const QByteArray pcm = render(m_cfg, w.event, w.call, m_myCall);
+    const bool tx = m_transmitting && m_transmitting();
+    int i = 0;
+    while (i < m_queue.size() && tx && alerts::waitsForTx(m_queue.at(i).event))
+        ++i;
+    if (i == m_queue.size())
+        return; // all wait for the end of the transmission; the timer looks again
+    const Waiting w = m_queue.takeAt(i);
+    QStringList problems;
+    const QByteArray pcm = render(m_cfg, w.event, w.call, m_myCall, &problems);
+    for (const QString &p : problems)
+        if (!m_toldProblems.contains(p))
+        {
+            m_toldProblems << p;
+            emit message(tr("Sound alert: %1. The built-in sound is played instead.").arg(p));
+        }
     if (pcm.isEmpty())
         return;
     emit playing(w.event, w.call);
@@ -327,18 +358,93 @@ void SoundAlerts::next()
         m_audio->play(pcm, sampleRate, m_cfg.device);
 }
 
-QByteArray SoundAlerts::render(const AlertConfig &c, Event e, const QString &call, const QString &myCall)
+QByteArray SoundAlerts::loadFile(const QString &path, QString *error)
 {
+    const auto fail = [error](const QString &why)
+    {
+        if (error)
+            *error = why;
+        return QByteArray();
+    };
+    const QFileInfo fi(path);
+    if (!fi.isFile())
+        return fail(tr("the file is not there"));
+    if (fi.size() > 50 * 1024 * 1024)
+        return fail(tr("the file is too big (50 MB at most)"));
+    std::vector<float> in, out;
+    double rate = 0.0;
+    std::string err;
+    if (!wav::read(path.toUtf8().toStdString(), in, rate, err))
+        return fail(QString::fromStdString(err));
+    if (in.empty() || rate < 1000.0)
+        return fail(tr("there is no sound in it"));
+    in.resize(std::min(in.size(), size_t(30 * rate)));
+    AudioResampler(rate, sampleRate).process(in.data(), in.size(), out);
+    QByteArray pcm(qsizetype(out.size() * 2), '\0');
+    auto *p = reinterpret_cast<qint16 *>(pcm.data());
+    for (size_t i = 0; i < out.size(); ++i)
+        p[i] = std::isfinite(out[i]) ? qint16(std::lround(std::clamp(double(out[i]), -1.0, 1.0) * 32767.0)) : qint16(0);
+    return pcm;
+}
+
+int SoundAlerts::exportVoice(const QString &voiceName, const QString &folder)
+{
+    int n = 0;
+    const QDir from(QStringLiteral(":/sounds/") + voiceName);
+    for (const QString &name : from.entryList({QStringLiteral("*.wav")}, QDir::Files))
+    {
+        const QString to = QDir(folder).filePath(name);
+        // Never over a file that is there: it may be the user's own recording.
+        if (!QFileInfo::exists(to) && QFile::copy(from.filePath(name), to))
+        {
+            QFile::setPermissions(to, QFile::permissions(to) | QFile::WriteOwner | QFile::WriteUser);
+            ++n;
+        }
+    }
+    return n;
+}
+
+QByteArray SoundAlerts::render(
+    const AlertConfig &c, Event e, const QString &call, const QString &myCall, QStringList *problems)
+{
+    // An own file if there is one that works, else empty.
+    const auto own = [problems](const QString &path)
+    {
+        if (path.isEmpty())
+            return QByteArray();
+        QString err;
+        const QByteArray d = loadFile(path, &err);
+        if (d.isEmpty() && problems)
+            problems->append(QStringLiteral("%1: %2").arg(QDir::toNativeSeparators(path), err));
+        return d;
+    };
     const AlertConfig::Row &r = c.rows[e];
     QByteArray pcm;
     if (r.chime)
-        pcm += clip(QStringLiteral("chime-%1/%2").arg(c.chimeStyle, QString::fromStdString(alerts::chime(e))));
+    {
+        pcm = own(c.chimeFile[e]);
+        if (pcm.isEmpty())
+            pcm = clip(QStringLiteral("chime-%1/%2").arg(c.chimeStyle, QString::fromStdString(alerts::chime(e))));
+    }
     if (r.voice)
     {
         if (!pcm.isEmpty())
             pcm += silence(0.05);
-        for (const std::string &name : alerts::clips(e, call.toStdString()))
-            pcm += clip(c.voiceName + QLatin1Char('/') + QString::fromStdString(name)) + silence(0.02);
+        // The alert's own file; the callsign in phonetics is put together from single clips instead.
+        const QByteArray whole = hasModes(e) && r.spell ? QByteArray() : own(c.voiceFile[e]);
+        if (!whole.isEmpty())
+            pcm += whole;
+        else
+            for (const std::string &name : alerts::clips(e, call.toStdString(), r.spell))
+            {
+                const QString n = QString::fromStdString(name);
+                QByteArray part;
+                // Not every clip has to be in the own folder; the voice chosen fills in.
+                const QString f = QDir(c.voiceFolder).filePath(n + QStringLiteral(".wav"));
+                if (!c.voiceFolder.isEmpty() && QFileInfo(f).isFile())
+                    part = own(f);
+                pcm += (part.isEmpty() ? clip(c.voiceName + QLatin1Char('/') + n) : part) + silence(0.02);
+            }
     }
     if (r.morse)
     {
@@ -375,8 +481,8 @@ void SoundAlerts::editSettings(QWidget *parent)
     master->setFont(bold);
     v->addWidget(master);
     auto *intro = new QLabel(tr("Tick what you want to hear, and when. With more than one ticked, the chime comes first, "
-                                "then the voice, then the Morse. Alerts are never sent to the radio, and wait until you "
-                                "stop transmitting (no output power and connection lost do not wait)."));
+                                "then the voice, then the Morse. Alerts are never sent to the radio. Pictures and "
+                                "logged QSOs wait until you stop transmitting."));
     intro->setWordWrap(true);
     v->addWidget(intro);
 
@@ -384,6 +490,7 @@ void SoundAlerts::editSettings(QWidget *parent)
     {
         QCheckBox *chime = nullptr, *voice = nullptr, *morse = nullptr;
         QList<QCheckBox *> modes;
+        QCheckBox *spell = nullptr;
         QPushButton *test = nullptr;
     };
     RowUi ui[alerts::EventCount];
@@ -405,6 +512,11 @@ void SoundAlerts::editSettings(QWidget *parent)
     watch->setObjectName(QStringLiteral("alertsWatch"));
     watch->setPlaceholderText(tr("Calls to watch for, for example: W1AW 3Y0J VK9*"));
     watch->setToolTip(tr("Calls separated by spaces or commas. VK9* means every call that starts with VK9."));
+    auto *firstOnly = new QCheckBox(tr("FT8/FT4: only the first message of each station"));
+    firstOnly->setObjectName(QStringLiteral("alertsFtFirstOnly"));
+    firstOnly->setToolTip(tr("Not ticked: every message with your call in it, whoever sent it and whatever it says "
+                             "(grid, report, RR73, 73, free text)."));
+    firstOnly->setChecked(m_cfg.ftFirstOnly);
     for (int i = 0; i < alerts::EventCount; ++i)
     {
         const Event e = Event(i);
@@ -438,7 +550,7 @@ void SoundAlerts::editSettings(QWidget *parent)
         if (hasModes(e))
         {
             auto *m = new QHBoxLayout();
-            m->setContentsMargins(20, 0, 0, 6);
+            m->setContentsMargins(20, 0, 0, 0);
             m->setSpacing(12);
             m->addWidget(new QLabel(tr("in")));
             for (const QString &key : modeKeys())
@@ -454,6 +566,20 @@ void SoundAlerts::editSettings(QWidget *parent)
             }
             m->addStretch(1);
             g->addLayout(m, row++, 0, 1, 5);
+            auto *o = new QHBoxLayout();
+            o->setContentsMargins(20, 0, 0, 8);
+            o->setSpacing(18);
+            ui[i].spell = new QCheckBox(tr("Voice says the callsign in phonetics"));
+            ui[i].spell->setObjectName(QStringLiteral("alert%1Spell").arg(QLatin1String(kEventKeys[i])));
+            ui[i].spell->setToolTip(e == alerts::Calling
+                                        ? tr("Ticked: \"Whiskey one Alpha Whiskey is calling you\". Not ticked: \"Calling you\".")
+                                        : tr("Ticked: \"Whiskey one Alpha Whiskey heard\". Not ticked: \"Watched call heard\"."));
+            ui[i].spell->setChecked(m_cfg.rows[i].spell);
+            o->addWidget(ui[i].spell);
+            if (e == alerts::Calling)
+                o->addWidget(firstOnly);
+            o->addStretch(1);
+            g->addLayout(o, row++, 0, 1, 5);
         }
     }
     v->addWidget(box);
@@ -481,6 +607,39 @@ void SoundAlerts::editSettings(QWidget *parent)
     style->addItem(tr("Radio beep"), QStringLiteral("radio-beep"));
     style->setCurrentIndex(style->findData(m_cfg.chimeStyle));
     f->addRow(tr("Chime"), style);
+    AlertConfig ownSounds = m_cfg; // only its files are used
+    auto *ownBtn = new QPushButton(tr("My own sounds..."));
+    ownBtn->setObjectName(QStringLiteral("alertsOwn"));
+    ownBtn->setAutoDefault(false);
+    ownBtn->setToolTip(tr("Use your own WAV files for the chimes and the voice."));
+    auto *ownText = new QLabel();
+    const auto showOwn = [&ownSounds, ownText]()
+    {
+        int n = 0;
+        for (int i = 0; i < alerts::EventCount; ++i)
+            n += !ownSounds.chimeFile[i].isEmpty() + !ownSounds.voiceFile[i].isEmpty();
+        QStringList t;
+        if (n > 0)
+            t << tr("%n own file(s)", "", n);
+        if (!ownSounds.voiceFolder.isEmpty())
+            t << tr("own voice folder");
+        ownText->setText(t.isEmpty() ? tr("none, the built-in sounds are used") : t.join(QStringLiteral(", ")));
+    };
+    showOwn();
+    connect(ownBtn,
+            &QPushButton::clicked,
+            &dlg,
+            [&]()
+            {
+                ownSounds.voiceName = voice->currentData().toString();
+                ownSounds.volume = 100;
+                if (editOwnSounds(&dlg, ownSounds))
+                    showOwn();
+            });
+    auto *ownRow = new QHBoxLayout();
+    ownRow->addWidget(ownBtn);
+    ownRow->addWidget(ownText, 1);
+    f->addRow(tr("Own sounds"), ownRow);
     auto *wpm = new QSpinBox();
     wpm->setRange(10, 50);
     wpm->setValue(m_cfg.morseWpm);
@@ -523,7 +682,8 @@ void SoundAlerts::editSettings(QWidget *parent)
     rep->setRange(1, 60);
     rep->setValue(m_cfg.repeatMin);
     rep->setSuffix(tr(" min"));
-    rep->setToolTip(tr("A station is told again only after it has not been heard for this long."));
+    rep->setToolTip(tr("A station is told again only after it has not been heard for this long. Calls to you in FT8/FT4 "
+                       "are told every time, unless only the first message is ticked above."));
     f->addRow(tr("Same caller again after"), rep);
     v->addLayout(f);
 
@@ -535,12 +695,19 @@ void SoundAlerts::editSettings(QWidget *parent)
         {
             c.rows[i].chime = ui[i].chime->isChecked();
             c.rows[i].voice = ui[i].voice->isChecked();
+            c.rows[i].spell = ui[i].spell && ui[i].spell->isChecked();
             c.rows[i].morse = ui[i].morse && ui[i].morse->isChecked();
             for (const QCheckBox *b : ui[i].modes)
                 if (b->isChecked())
                     c.rows[i].modes.insert(b->property("mode").toString());
         }
         c.watch = watch->text().trimmed().toUpper();
+        for (int i = 0; i < alerts::EventCount; ++i)
+        {
+            c.chimeFile[i] = ownSounds.chimeFile[i];
+            c.voiceFile[i] = ownSounds.voiceFile[i];
+        }
+        c.voiceFolder = ownSounds.voiceFolder;
         c.voiceName = voice->currentData().toString();
         c.chimeStyle = style->currentData().toString();
         c.volume = vol->value();
@@ -548,6 +715,7 @@ void SoundAlerts::editSettings(QWidget *parent)
         c.device = dev->currentData().toString();
         c.onlyInBackground = bg->isChecked();
         c.repeatMin = rep->value();
+        c.ftFirstOnly = firstOnly->isChecked();
         return c;
     };
     // Says why something ticked would stay silent.
@@ -559,6 +727,8 @@ void SoundAlerts::editSettings(QWidget *parent)
         for (int i = 0; i < alerts::EventCount; ++i)
         {
             ui[i].test->setEnabled(c.rows[i].any());
+            if (ui[i].spell)
+                ui[i].spell->setEnabled(c.rows[i].voice);
             any = any || c.rows[i].any();
             if (c.rows[i].any() && hasModes(Event(i)) && c.rows[i].modes.isEmpty())
                 why << tr("\"%1\": tick at least one mode.").arg(titleOf(Event(i)));
@@ -614,4 +784,192 @@ void SoundAlerts::editSettings(QWidget *parent)
     dlg.resize(std::max(620, dlg.sizeHint().width()), dlg.sizeHint().height());
     if (dlg.exec() == QDialog::Accepted)
         setConfig(collect());
+}
+
+// My own sounds...: a WAV file per alert for the chime and the voice, and a folder with an own voice.
+bool SoundAlerts::editOwnSounds(QWidget *parent, AlertConfig &c)
+{
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("ownSoundsDialog"));
+    dlg.setWindowTitle(tr("My own sounds"));
+    auto *v = new QVBoxLayout(&dlg);
+    auto *intro = new QLabel(tr("WAV files, 30 seconds at most. An alert without one keeps its built-in sound. A file only "
+                                "sounds when the Chime or Voice of that alert is ticked. The files are played from where "
+                                "they are, so leave them there."));
+    intro->setWordWrap(true);
+    v->addWidget(intro);
+    AlertAudio audio;
+    auto *status = new QLabel();
+    status->setObjectName(QStringLiteral("ownStatus"));
+    status->setWordWrap(true);
+    status->setStyleSheet(QStringLiteral("color: #d08a20;"));
+    connect(&audio,
+            &AlertAudio::finished,
+            &dlg,
+            [status](const QString &error)
+            {
+                if (!error.isEmpty())
+                    status->setText(tr("Play: %1.").arg(error));
+            });
+    QString startDir = m_settings->value(QStringLiteral("Alerts/LastFolder")).toString();
+
+    auto *g = new QGridLayout();
+    g->setHorizontalSpacing(6);
+    g->setColumnStretch(1, 1);
+    g->setColumnStretch(5, 1);
+    g->setColumnMinimumWidth(4, 14);
+    const QString heads[] = {tr("Alert"), tr("Chime"), tr("Voice")};
+    const int cols[] = {0, 1, 5};
+    for (int i = 0; i < 3; ++i)
+    {
+        auto *l = new QLabel(heads[i]);
+        QFont b = l->font();
+        b.setBold(true);
+        l->setFont(b);
+        g->addWidget(l, 0, cols[i]);
+    }
+    QLineEdit *edit[alerts::EventCount][2];
+    for (int i = 0; i < alerts::EventCount; ++i)
+    {
+        g->addWidget(new QLabel(titleOf(Event(i))), i + 1, 0);
+        for (int k = 0; k < 2; ++k)
+        {
+            const int col = cols[k + 1];
+            auto *e = new QLineEdit(QDir::toNativeSeparators(k == 0 ? c.chimeFile[i] : c.voiceFile[i]));
+            e->setObjectName(QStringLiteral("own%1%2").arg(QLatin1String(kEventKeys[i]),
+                                                           k == 0 ? QStringLiteral("Chime") : QStringLiteral("Voice")));
+            e->setAccessibleName(titleOf(Event(i)) + QStringLiteral(": ") + heads[k + 1]);
+            e->setPlaceholderText(tr("built-in"));
+            e->setClearButtonEnabled(true);
+            e->setMinimumWidth(170);
+            if (k == 1 && hasModes(Event(i)))
+                e->setToolTip(tr("Used while \"Voice says the callsign in phonetics\" is not ticked. The phonetics come "
+                                 "from the voice folder below."));
+            edit[i][k] = e;
+            g->addWidget(e, i + 1, col);
+            auto *choose = new QPushButton(tr("Choose..."));
+            choose->setAutoDefault(false);
+            g->addWidget(choose, i + 1, col + 1);
+            auto *play = new QPushButton(tr("Play"));
+            play->setAutoDefault(false);
+            g->addWidget(play, i + 1, col + 2);
+            const auto listen = [this, &audio, status, e, play]()
+            {
+                if (audio.busy())
+                    return;
+                QString err;
+                const QByteArray d = loadFile(QDir::fromNativeSeparators(e->text().trimmed()), &err);
+                status->setText(d.isEmpty() ? QStringLiteral("%1: %2").arg(e->text(), err) : QString());
+                if (!d.isEmpty() && !m_silent)
+                    audio.play(silence(0.15) + d + silence(0.1), sampleRate, m_cfg.device);
+            };
+            play->setEnabled(!e->text().isEmpty());
+            connect(e, &QLineEdit::textChanged, play, [play](const QString &t) { play->setEnabled(!t.trimmed().isEmpty()); });
+            connect(play, &QPushButton::clicked, &dlg, listen);
+            connect(choose,
+                    &QPushButton::clicked,
+                    &dlg,
+                    [&, e, listen]()
+                    {
+                        const QString f = QFileDialog::getOpenFileName(
+                            &dlg, tr("Choose a sound"), startDir, tr("WAV files (*.wav);;All files (*)"));
+                        if (f.isEmpty())
+                            return;
+                        startDir = QFileInfo(f).absolutePath();
+                        m_settings->setValue(QStringLiteral("Alerts/LastFolder"), startDir);
+                        e->setText(QDir::toNativeSeparators(f));
+                        listen(); // heard at once, or told what is wrong with it
+                    });
+        }
+    }
+    v->addLayout(g);
+
+    auto *line = new QFrame();
+    line->setFrameShape(QFrame::HLine);
+    v->addWidget(line);
+    auto *folderText = new QLabel(
+        tr("<b>My own voice for the phonetics:</b> a folder with one WAV per word, named a.wav to z.wav, 0.wav to 9.wav, "
+           "slash.wav, portable.wav, is_calling_you.wav, heard.wav and so on. <i>Make a set...</i> writes the built-in "
+           "voice into a folder with the right names; record over the ones you want. What is missing is said by the "
+           "built-in voice."));
+    folderText->setWordWrap(true);
+    v->addWidget(folderText);
+    auto *folder = new QLineEdit(QDir::toNativeSeparators(c.voiceFolder));
+    folder->setObjectName(QStringLiteral("ownVoiceFolder"));
+    folder->setPlaceholderText(tr("built-in"));
+    folder->setClearButtonEnabled(true);
+    auto *pick = new QPushButton(tr("Choose..."));
+    pick->setAutoDefault(false);
+    auto *make = new QPushButton(tr("Make a set..."));
+    make->setAutoDefault(false);
+    auto *fr = new QHBoxLayout();
+    fr->addWidget(folder, 1);
+    fr->addWidget(pick);
+    fr->addWidget(make);
+    v->addLayout(fr);
+    connect(pick,
+            &QPushButton::clicked,
+            &dlg,
+            [&]()
+            {
+                const QString d = QFileDialog::getExistingDirectory(&dlg, tr("Folder with your voice"), startDir);
+                if (d.isEmpty())
+                    return;
+                folder->setText(QDir::toNativeSeparators(d));
+                const int n = int(QDir(d).entryList({QStringLiteral("*.wav")}, QDir::Files).size());
+                status->setText(n > 0 ? tr("%n WAV file(s) in the folder.", "", n) : tr("There are no WAV files in that folder."));
+            });
+    connect(make,
+            &QPushButton::clicked,
+            &dlg,
+            [&]()
+            {
+                const QString d = QFileDialog::getExistingDirectory(&dlg, tr("Folder for the set (an empty one)"), startDir);
+                if (d.isEmpty())
+                    return;
+                const int n = exportVoice(c.voiceName, d);
+                folder->setText(QDir::toNativeSeparators(d));
+                status->setText(tr("%n file(s) written. Files that were there already were left alone.", "", n));
+            });
+    v->addWidget(status);
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    connect(bb,
+            &QDialogButtonBox::accepted,
+            &dlg,
+            [&]()
+            {
+                // A file that cannot be played is told here, not when the alert is due.
+                for (int i = 0; i < alerts::EventCount; ++i)
+                    for (QLineEdit *e : edit[i])
+                    {
+                        QString err;
+                        const QString f = QDir::fromNativeSeparators(e->text().trimmed());
+                        if (!f.isEmpty() && loadFile(f, &err).isEmpty())
+                        {
+                            status->setText(QStringLiteral("%1: %2").arg(e->text(), err));
+                            e->setFocus();
+                            return;
+                        }
+                    }
+                const QString d = QDir::fromNativeSeparators(folder->text().trimmed());
+                if (!d.isEmpty() && !QFileInfo(d).isDir())
+                {
+                    status->setText(tr("The voice folder is not there."));
+                    folder->setFocus();
+                    return;
+                }
+                dlg.accept();
+            });
+    v->addWidget(bb);
+    dlg.resize(std::max(980, dlg.sizeHint().width()), dlg.sizeHint().height());
+    if (dlg.exec() != QDialog::Accepted)
+        return false;
+    for (int i = 0; i < alerts::EventCount; ++i)
+    {
+        c.chimeFile[i] = QDir::fromNativeSeparators(edit[i][0]->text().trimmed());
+        c.voiceFile[i] = QDir::fromNativeSeparators(edit[i][1]->text().trimmed());
+    }
+    c.voiceFolder = QDir::fromNativeSeparators(folder->text().trimmed());
+    return true;
 }
