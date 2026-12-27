@@ -40,8 +40,7 @@ void TxPowerWatch::setRadioTransmitting(bool on)
         m_peakAlc = 0.0;
         if (m_ours)
             m_peakSwr = 0.0;
-        m_swrWarned = false;
-        m_swrStopped = false;
+        m_swrTold = 0;
         setSwr(0.0);
         m_swrTimer.start();
         m_since.start();
@@ -109,15 +108,20 @@ void TxPowerWatch::setSwr(double swr)
         else if (!since.isValid())
             since.start();
     };
-    follow(m_warnSince, m_swrWarn);
-    follow(m_stopSince, m_swrStop);
-    if (swr <= 0.0 || (!m_warnSince.isValid() && !m_stopSince.isValid()))
+    follow(m_cautionSince, m_swrCaution);
+    follow(m_highSince, m_swrHighLimit);
+    showSwr();
+}
+
+// The meter goes up a level when a limit has been passed for long enough, down at once.
+void TxPowerWatch::showSwr()
+{
+    const auto held = [](const QElapsedTimer &t) { return t.isValid() && t.elapsed() >= kSwrHoldMs; };
+    const int now = held(m_highSince) ? 2 : held(m_cautionSince) ? 1 : 0;
+    if (now != m_swrShown)
     {
-        if (m_swrHot)
-        {
-            m_swrHot = false;
-            emit swrChanged(false);
-        }
+        m_swrShown = now;
+        emit swrChanged(now);
     }
 }
 
@@ -125,29 +129,16 @@ void TxPowerWatch::checkSwr()
 {
     if (!m_radioTx)
         return;
-    const bool ours = m_ours || m_requested;
-    const auto held = [](const QElapsedTimer &t) { return t.isValid() && t.elapsed() >= kSwrHoldMs; };
-    // The peak leaves out the first moment, when a reading of the last transmission may still stand.
-    if (ours && m_since.elapsed() >= kSwrHoldMs)
-        m_peakSwr = std::max(m_peakSwr, m_swr);
-    const bool warn = held(m_warnSince), stop = held(m_stopSince);
-    if ((warn || stop) && !m_swrHot)
-    {
-        m_swrHot = true;
-        emit swrChanged(true);
-    }
-    if (!ours)
+    showSwr();
+    if (!m_ours && !m_requested)
         return;
-    if (stop && !m_swrStopped)
+    // The peak leaves out the first moment, when a reading of the last transmission may still stand.
+    if (m_since.elapsed() >= kSwrHoldMs)
+        m_peakSwr = std::max(m_peakSwr, m_swr);
+    if (m_swrShown > m_swrTold)
     {
-        m_swrStopped = true;
-        m_swrWarned = true;
-        emit swrHigh(m_swr, true);
-    }
-    else if (warn && !m_swrWarned)
-    {
-        m_swrWarned = true;
-        emit swrHigh(m_swr, false);
+        m_swrTold = m_swrShown;
+        emit swrLevel(m_swr, m_swrTold);
     }
 }
 

@@ -49,7 +49,7 @@ struct AlertConfig
     QString device; // empty: the system's default
     bool onlyInBackground = false;
     int repeatMin = 5;
-    bool airbusSwr = false; // High SWR: the voice is an Airbus style callout
+    bool airbusSwr = false; // SWR caution and high SWR: the voice is an Airbus style callout
     bool ftFirstOnly = false; // FT8 / FT4: not every message to you, only the first of each station
 
     void load(QSettings *s);
@@ -131,5 +131,6 @@ private:
     QString m_myCall;
     QString m_lastError;
     QStringList m_toldProblems; // each own file that cannot be used is logged once
+    int m_playing = -1; // the alert sounding now
     bool m_silent = false; // tests: nothing goes to a sound device, playing() still tells what would have
 };

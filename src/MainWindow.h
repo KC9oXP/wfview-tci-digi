@@ -161,11 +161,17 @@ private:
     void editPowerAlarm();
     void onNoPower(double maxW);
     void showPowerAlarm(PowerAlarmState state);
-    // Options > SWR limits...: warn above one SWR, stop transmitting above another.
+    // Options > SWR limits...: level 1 (caution) and level 2 (high), which can stop transmitting.
+    struct SwrSettings
+    {
+        bool cautionOn = true, highOn = true, stop = false;
+        double caution = 2.0, high = 3.0;
+    };
+    SwrSettings swrSettings() const;
     void loadSwrLimits();
     void editSwrLimits();
-    void onSwrHigh(double swr, bool stop);
-    void showMeterState(); // the top bar's meter: red while ALC or SWR is too high
+    void onSwrLevel(double swr, int level);
+    void showMeterState(); // the top bar's meter: red or amber while ALC or SWR is too high
     // Stops every transmission, and what would start the next one (FT8/FT4 Enable Tx, WSPR beacon).
     void stopTransmitting(const QString &why);
     void buildLogDock();
@@ -283,7 +289,8 @@ private:
     QPointer<QMessageBox> m_powerAlarmBox;
     QPointer<QMessageBox> m_swrBox;
     bool m_alcHot = false;
-    bool m_swrHot = false;
+    int m_swrShown = 0; // 0, 1 caution, 2 high
+    bool m_swrStop = false; // level 2 stops transmitting
     SoundAlerts *m_alerts = nullptr; // Options > Sound alerts...
     bool m_wasReady = false; // connected to wfview and the radio known (for the connection-lost alert)
     void wireAlerts();

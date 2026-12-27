@@ -41,7 +41,7 @@ constexpr qint64 kStaleMs = 120000; // an alert held longer than this by a trans
 constexpr double kPi = 3.14159265358979323846;
 
 const char *const kEventKeys[alerts::EventCount]
-    = {"Calling", "Watched", "PictureStart", "PictureDone", "Logged", "TxStopped", "NoPower", "LinkLost", "HighSwr"};
+    = {"Calling", "Watched", "PictureStart", "PictureDone", "Logged", "TxStopped", "NoPower", "LinkLost", "CautionSwr", "HighSwr"};
 
 // The samples of one of the built-in clips (24 kHz, 16-bit, mono WAV).
 QByteArray clip(const QString &name)
@@ -117,8 +117,10 @@ QString titleOf(Event e)
         return SoundAlerts::tr("No output power");
     case alerts::LinkLost:
         return SoundAlerts::tr("Connection to wfview lost");
+    case alerts::CautionSwr:
+        return SoundAlerts::tr("SWR caution (level 1)");
     case alerts::HighSwr:
-        return SoundAlerts::tr("High SWR");
+        return SoundAlerts::tr("High SWR (level 2)");
     case alerts::EventCount:
         break;
     }
@@ -325,6 +327,13 @@ void SoundAlerts::trigger(Event e, const QString &call, const QString &mode, boo
         && !m_limit.due(e, call.toStdString(), QDateTime::currentSecsSinceEpoch(), m_cfg.repeatMin * 60)
         && !always)
         return;
+    // Level 2 does not wait for the caution of level 1 to finish.
+    if (e == alerts::HighSwr)
+    {
+        m_queue.removeIf([](const Waiting &q) { return q.event == alerts::CautionSwr; });
+        if (m_audio->busy() && m_playing == alerts::CautionSwr)
+            m_audio->stop();
+    }
     const Waiting w{e, call, QDateTime::currentMSecsSinceEpoch()};
     if (alerts::urgent(e))
         m_queue.prepend(w);
@@ -359,6 +368,7 @@ void SoundAlerts::next()
         }
     if (pcm.isEmpty())
         return;
+    m_playing = w.event;
     emit playing(w.event, w.call);
     if (!m_silent)
         m_audio->play(pcm, sampleRate, m_cfg.device);
@@ -438,8 +448,8 @@ QByteArray SoundAlerts::render(
             pcm += silence(0.05);
         // The alert's own file; the callsign in phonetics is put together from single clips instead.
         QByteArray whole = hasModes(e) && r.spell ? QByteArray() : own(c.voiceFile[e]);
-        if (whole.isEmpty() && e == alerts::HighSwr && c.airbusSwr)
-            whole = clip(QStringLiteral("airbus/high_swr"));
+        if (whole.isEmpty() && c.airbusSwr && (e == alerts::CautionSwr || e == alerts::HighSwr))
+            whole = clip(QStringLiteral("airbus/") + QString::fromStdString(alerts::clips(e, std::string(), false).front()));
         if (!whole.isEmpty())
             pcm += whole;
         else
@@ -535,9 +545,10 @@ void SoundAlerts::editSettings(QWidget *parent)
     firstOnly->setToolTip(tr("Not ticked: every message with your call in it, whoever sent it and whatever it says "
                              "(grid, report, RR73, 73, free text)."));
     firstOnly->setChecked(m_cfg.ftFirstOnly);
-    auto *airbus = new QCheckBox(tr("Airbus style callout"));
+    auto *airbus = new QCheckBox(tr("Airbus style callouts for both SWR levels"));
     airbus->setObjectName(QStringLiteral("alertsAirbusSwr"));
-    airbus->setToolTip(tr("The voice sounds like an Airbus cockpit callout instead of saying \"Warning. High SWR\"."));
+    airbus->setToolTip(tr("The voice sounds like an Airbus cockpit callout instead of saying \"Caution. SWR\" and "
+                          "\"Warning. High SWR\"."));
     airbus->setChecked(m_cfg.airbusSwr);
     for (int i = 0; i < alerts::EventCount; ++i)
     {
@@ -772,7 +783,7 @@ void SoundAlerts::editSettings(QWidget *parent)
             why.prepend(tr("Sound alerts are off: tick \"Turn on sound alerts\" at the top."));
         else if (c.on && !any)
             why << tr("Nothing is ticked yet, so nothing will be heard.");
-        airbus->setEnabled(c.rows[alerts::HighSwr].voice);
+        airbus->setEnabled(c.rows[alerts::CautionSwr].voice || c.rows[alerts::HighSwr].voice);
         hint->setText(why.join(QLatin1Char('\n')));
         hint->setVisible(!why.isEmpty());
     };

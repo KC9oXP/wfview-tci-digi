@@ -7,6 +7,12 @@
         <file alias="cty.dat">resources/cty.dat</file>
         <file alias="gridstate.txt">resources/gridstate.txt</file>
         <file alias="sounds/LICENSE-Kokoro.txt">resources/sounds/LICENSE-Kokoro.txt</file>
+        <file alias="sounds/airbus/caution_swr.wav">resources/sounds/airbus/caution_swr.wav</file>
+        <file alias="sounds/man/caution_swr.wav">resources/sounds/man/caution_swr.wav</file>
+        <file alias="sounds/woman/caution_swr.wav">resources/sounds/woman/caution_swr.wav</file>
+        <file alias="sounds/chime-marimba/caution.wav">resources/sounds/chime-marimba/caution.wav</file>
+        <file alias="sounds/chime-soft-bell/caution.wav">resources/sounds/chime-soft-bell/caution.wav</file>
+        <file alias="sounds/chime-radio-beep/caution.wav">resources/sounds/chime-radio-beep/caution.wav</file>
         <file alias="sounds/airbus/high_swr.wav">resources/sounds/airbus/high_swr.wav</file>
         <file alias="sounds/chime-marimba/calling_you.wav">resources/sounds/chime-marimba/calling_you.wav</file>
         <file alias="sounds/chime-marimba/picture_received.wav">resources/sounds/chime-marimba/picture_received.wav</file>

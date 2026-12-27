@@ -70,22 +70,22 @@ public:
         return m_reports;
     }
 
-    // SWR limits for this program's transmissions; 0 = off. A reading has to stay above the limit
+    // Two SWR levels for this program's transmissions, 1 caution and 2 high; 0 = off. A reading has to stay above the limit
     // for kSwrHoldMs: the meter settles in the first moment after keying, and a server may only
     // send a reading when it changes.
     static constexpr int kSwrHoldMs = 400;
-    double swrWarn() const
+    double swrCaution() const
     {
-        return m_swrWarn;
+        return m_swrCaution;
     }
-    double swrStop() const
+    double swrHighLimit() const
     {
-        return m_swrStop;
+        return m_swrHighLimit;
     }
-    void setSwrLimits(double warn, double stop)
+    void setSwrLimits(double caution, double high)
     {
-        m_swrWarn = warn;
-        m_swrStop = stop;
+        m_swrCaution = caution;
+        m_swrHighLimit = high;
     }
     // Highest SWR of the last (or current) transmission of ours that lasted that long; 0 = none yet.
     double lastPeakSwr() const
@@ -122,13 +122,14 @@ signals:
     void powerSeen(); // output power reported during this transmission
     void alcHigh(double alc); // once per transmission of ours
     void alcChanged(bool high); // for colouring the meter
-    void swrHigh(double swr, bool stop); // each once per transmission of ours: warning, stop limit
-    void swrChanged(bool high); // above the lower of the two limits, for colouring the meter
+    void swrLevel(double swr, int level); // 1 or 2, each once per transmission of ours; 2 alone if it jumps there
+    void swrChanged(int level); // 0, 1 or 2, for colouring the meter
 
 private:
     void check();
     void checkSwr();
     void setSwr(double swr);
+    void showSwr();
 
     bool m_requested = false; // this program is asking for TX now
     bool m_ours = false; // the current transmission is this program's
@@ -148,13 +149,12 @@ private:
     bool m_alcWarned = false;
     bool m_alcHigh = false;
     double m_peakAlc = 0.0;
-    double m_swrWarn = 0.0;
-    double m_swrStop = 0.0;
+    double m_swrCaution = 0.0;
+    double m_swrHighLimit = 0.0;
     double m_swr = 0.0; // the reading now; 0 = none that means anything (no power)
     double m_peakSwr = 0.0;
-    QElapsedTimer m_warnSince, m_stopSince; // above the limit since
+    QElapsedTimer m_cautionSince, m_highSince; // above the limit since
     QTimer m_swrTimer;
-    bool m_swrWarned = false;
-    bool m_swrStopped = false;
-    bool m_swrHot = false;
+    int m_swrTold = 0; // highest level told in this transmission
+    int m_swrShown = 0; // level the meter shows
 };

@@ -345,11 +345,11 @@ static void runSession(bool stopRxWhileTx)
         // ---- 1.0.3 SWR limits
         QStringList swr;
         const auto onSwr = QObject::connect(&watch,
-                                            &TxPowerWatch::swrHigh,
-                                            [&swr](double v, bool stop)
-                                            { swr << QStringLiteral("%1%2").arg(stop ? "stop " : "warn ").arg(v, 0, 'f', 1); });
+                                            &TxPowerWatch::swrLevel,
+                                            [&swr](double v, int level)
+                                            { swr << QStringLiteral("%1: %2").arg(level).arg(v, 0, 'f', 1); });
         int hot = 0;
-        const auto onHot = QObject::connect(&watch, &TxPowerWatch::swrChanged, [&hot](bool on) { hot += on ? 1 : -1; });
+        const auto onHot = QObject::connect(&watch, &TxPowerWatch::swrChanged, [&hot](int level) { hot = level; });
         server.swr = 2.6;
         watch.setSwrLimits(0.0, 0.0);
         pskOver(QStringLiteral("swr limits off test\n"));
@@ -364,13 +364,13 @@ static void runSession(bool stopRxWhileTx)
             CHECK(swr.isEmpty());
             server.swr = 2.6;
             pskOver(QStringLiteral("swr warning test test\n"));
-            std::printf("  SWR 2.6, warn 2.0, stop 3.0: %s\n", qPrintable(swr.join(QStringLiteral(", "))));
-            CHECK(swr == QStringList{QStringLiteral("warn 2.6")}); // once per transmission
+            std::printf("  SWR 2.6, levels 2.0 and 3.0: %s\n", qPrintable(swr.join(QStringLiteral(", "))));
+            CHECK(swr == QStringList{QStringLiteral("1: 2.6")}); // once per transmission
             CHECK(hot == 0); // the meter is back to normal after it
             swr.clear();
             server.swr = 4.2;
             pskOver(QStringLiteral("swr stop test test\n"));
-            CHECK(swr == QStringList{QStringLiteral("stop 4.2")});
+            CHECK(swr == QStringList{QStringLiteral("2: 4.2")});
         }
         server.alcOnChangeOnly = false;
         watch.setSwrLimits(0.0, 0.0);
@@ -3531,7 +3531,7 @@ static void runSoundAlerts()
     // High SWR through the window: warned while it goes on; the stop limit ends it and turns Enable Tx off.
     {
         auto *watch = w.findChild<TxPowerWatch *>();
-        CHECK(watch && watch->swrWarn() == 2.0 && watch->swrStop() == 0.0); // warning on, stop off at first
+        CHECK(watch && watch->swrCaution() == 2.0 && watch->swrHighLimit() == 3.0);
         AlertConfig s = al->config();
         CHECK(s.rows[alerts::HighSwr].voice);
         got.clear();
@@ -3540,6 +3540,17 @@ static void runSoundAlerts()
         CHECK(waitFor([&] { return got.contains(QStringLiteral("8:")); }, 6000));
         CHECK(client->radioTransmitting());
         CHECK(waitFor([&] { return !client->radioTransmitting(); }, 20000));
+        CHECK(!got.contains(QStringLiteral("9:")));
+        // Climbing through both: caution, then high; the stop is off at first, so it goes on.
+        got.clear();
+        psk->send(QStringLiteral("swr test swr test swr test swr test\n"));
+        CHECK(waitFor([&] { return got.contains(QStringLiteral("8:")); }, 6000));
+        server.swr = 3.8;
+        CHECK(waitFor([&] { return got.contains(QStringLiteral("9:")); }, 4000));
+        pump(300);
+        CHECK(client->radioTransmitting() && got == QStringList({QStringLiteral("8:"), QStringLiteral("9:")}));
+        CHECK(waitFor([&] { return !client->radioTransmitting(); }, 20000));
+        server.swr = 2.5;
         QTimer::singleShot(300,
                            &w,
                            [&]()
@@ -3548,10 +3559,14 @@ static void runSoundAlerts()
                                CHECK(d && d->objectName() == QStringLiteral("swrLimitsDialog"));
                                if (!d)
                                    return;
-                               auto *on = d->findChild<QCheckBox *>(QStringLiteral("swrStopOn"));
-                               auto *val = d->findChild<QDoubleSpinBox *>(QStringLiteral("swrStop"));
-                               CHECK(!on->isChecked() && !val->isEnabled());
+                               auto *on = d->findChild<QCheckBox *>(QStringLiteral("swrStop"));
+                               auto *val = d->findChild<QDoubleSpinBox *>(QStringLiteral("swrHigh"));
+                               auto *low = d->findChild<QDoubleSpinBox *>(QStringLiteral("swrCaution"));
+                               CHECK(!on->isChecked() && val->isEnabled() && std::abs(val->value() - 3.0) < 1e-9);
                                on->click();
+                               low->setValue(5.0);
+                               CHECK(std::abs(val->value() - 5.1) < 1e-9); // level 2 stays the higher one
+                               low->setValue(2.0);
                                val->setValue(2.4);
                                if (g_alertShots.size())
                                    d->grab().save(QDir(g_alertShots).filePath(QStringLiteral("swr-limits.png")));
@@ -3560,7 +3575,7 @@ static void runSoundAlerts()
         for (QAction *a : w.findChildren<QAction *>())
             if (a->text() == QStringLiteral("SWR limits..."))
                 a->trigger();
-        CHECK(std::abs(watch->swrStop() - 2.4) < 1e-9);
+        CHECK(std::abs(watch->swrHighLimit() - 2.4) < 1e-9);
         ft->setTxEnabled(true);
         CHECK(ft->txEnabled());
         QElapsedTimer t;
@@ -3576,7 +3591,7 @@ static void runSoundAlerts()
         if (box)
             box->close();
         server.swr = 1.1;
-        settings.setValue(QStringLiteral("Tx/SwrStopOn"), false);
+        CHECK(got.last() == QStringLiteral("9:"));
     }
 
     // Own sounds: a file per alert, an own voice folder; what cannot be used falls back to the built-in one.
@@ -3596,16 +3611,17 @@ static void runSoundAlerts()
         };
         const double pad = 0.25;
         // the Airbus style callout: only when ticked, whichever voice, and an own file goes before it
-        for (const char *voice : {"man", "woman"})
+        for (const auto &[voice, level] : {std::pair("man", alerts::CautionSwr), std::pair("man", alerts::HighSwr),
+                                           std::pair("woman", alerts::CautionSwr), std::pair("woman", alerts::HighSwr)})
         {
             AlertConfig a;
             a.voiceName = QLatin1String(voice);
-            a.rows[alerts::HighSwr].voice = true;
-            const double plain = SoundAlerts::render(a, alerts::HighSwr, QString(), QString()).size() / perSec - pad;
+            a.rows[level].voice = true;
+            const double plain = SoundAlerts::render(a, level, QString(), QString()).size() / perSec - pad;
             a.airbusSwr = true;
-            const double airbus = SoundAlerts::render(a, alerts::HighSwr, QString(), QString()).size() / perSec - pad;
-            std::printf("  high SWR, %s: %.2f s, Airbus style %.2f s\n", voice, plain, airbus);
-            CHECK(plain < 2.5 && std::abs(airbus - 3.46) < 0.05);
+            const double airbus = SoundAlerts::render(a, level, QString(), QString()).size() / perSec - pad;
+            std::printf("  SWR event %d, %s: %.2f s, Airbus style %.2f s\n", int(level), voice, plain, airbus);
+            CHECK(plain > 1.0 && plain < 2.5 && std::abs(airbus - (level == alerts::HighSwr ? 5.58 : 4.81)) < 0.05);
             QSettings sa(tmp.filePath(QStringLiteral("airbus.ini")), QSettings::IniFormat);
             a.save(&sa);
             AlertConfig a2;
@@ -3645,7 +3661,7 @@ static void runSoundAlerts()
         QDir().mkpath(set.path());
         const int written = SoundAlerts::exportVoice(QStringLiteral("man"), set.path());
         std::printf("  voice set: %d files\n", written);
-        CHECK(written == 50 && SoundAlerts::exportVoice(QStringLiteral("man"), set.path()) == 0);
+        CHECK(written == 51 && SoundAlerts::exportVoice(QStringLiteral("man"), set.path()) == 0);
         o.voiceFolder = set.path();
         CHECK(std::abs(secs(SoundAlerts::render(o, alerts::Calling, QStringLiteral("K1A"), QString())) - before) < 0.01);
         CHECK(QFile::remove(set.filePath(QStringLiteral("k.wav"))) && QFile::remove(set.filePath(QStringLiteral("a.wav"))));

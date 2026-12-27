@@ -643,12 +643,12 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
     connect(m_powerWatch,
             &TxPowerWatch::swrChanged,
             this,
-            [this](bool high)
+            [this](int level)
             {
-                m_swrHot = high;
+                m_swrShown = level;
                 showMeterState();
             });
-    connect(m_powerWatch, &TxPowerWatch::swrHigh, this, &MainWindow::onSwrHigh);
+    connect(m_powerWatch, &TxPowerWatch::swrLevel, this, &MainWindow::onSwrLevel);
     connect(m_client, &TciClient::logLine, this, &MainWindow::log);
     connect(m_rtty, &RttyEngine::transmitRequested, this, [this](bool on) { onTransmitRequested(m_rtty, on); });
     for (ModemEngine *e : m_txEngines)
@@ -1624,25 +1624,39 @@ void MainWindow::stopTransmitting(const QString &why)
 
 void MainWindow::showMeterState()
 {
-    m_txMeter->setStyleSheet(m_alcHot || m_swrHot ? QStringLiteral("background-color: #b03a10; color: white;"
-                                                                   " font-weight: bold; padding: 0 4px;")
-                                                  : QString());
-    m_txMeter->setToolTip(m_swrHot       ? tr("SWR high: check the antenna and the tuner.")
-                              : m_alcHot ? tr("ALC high: lower the TX level.")
-                                         : tr("Output power, ALC and SWR as wfview reports them while "
-                                              "transmitting."));
+    // Red: SWR level 2 or ALC. Amber: SWR level 1.
+    const char *bg = m_swrShown == 2 || m_alcHot ? "#b03a10" : m_swrShown == 1 ? "#9a6a00" : nullptr;
+    m_txMeter->setStyleSheet(
+        bg ? QStringLiteral("background-color: %1; color: white; font-weight: bold; padding: 0 4px;").arg(QLatin1String(bg))
+           : QString());
+    m_txMeter->setToolTip(m_swrShown == 2       ? tr("SWR high: check the antenna and the tuner.")
+                              : m_alcHot        ? tr("ALC high: lower the TX level.")
+                              : m_swrShown == 1 ? tr("SWR caution: check the antenna and the tuner.")
+                                                : tr("Output power, ALC and SWR as wfview reports them while "
+                                                     "transmitting."));
+}
+
+MainWindow::SwrSettings MainWindow::swrSettings() const
+{
+    const auto num = [this](const char *key, double fallback)
+    { return std::clamp(m_settings->value(QLatin1String(key), fallback).toDouble(), 1.1, 10.0); };
+    const auto flag = [this](const char *key, bool fallback)
+    { return m_settings->value(QLatin1String(key), fallback).toBool(); };
+    SwrSettings s;
+    s.cautionOn = flag("Tx/SwrWarnOn", true);
+    s.caution = num("Tx/SwrWarn", 2.0);
+    s.highOn = flag("Tx/SwrHighOn", true);
+    // The first 1.0.3 test builds had one stop limit instead of level 2.
+    s.high = num("Tx/SwrHigh", num("Tx/SwrStop", 3.0));
+    s.stop = flag("Tx/SwrHighStop", flag("Tx/SwrStopOn", false));
+    return s;
 }
 
 void MainWindow::loadSwrLimits()
 {
-    const auto limit = [this](const char *on, bool onDefault, const char *value, double valueDefault)
-    {
-        return m_settings->value(QLatin1String(on), onDefault).toBool()
-            ? std::max(1.1, m_settings->value(QLatin1String(value), valueDefault).toDouble())
-            : 0.0;
-    };
-    m_powerWatch->setSwrLimits(limit("Tx/SwrWarnOn", true, "Tx/SwrWarn", 2.0),
-                               limit("Tx/SwrStopOn", false, "Tx/SwrStop", 3.0));
+    const SwrSettings s = swrSettings();
+    m_powerWatch->setSwrLimits(s.cautionOn ? s.caution : 0.0, s.highOn ? s.high : 0.0);
+    m_swrStop = s.highOn && s.stop;
 }
 
 void MainWindow::editSwrLimits()
@@ -1651,41 +1665,48 @@ void MainWindow::editSwrLimits()
     dlg.setObjectName(QStringLiteral("swrLimitsDialog"));
     dlg.setWindowTitle(tr("SWR limits"));
     auto *v = new QVBoxLayout(&dlg);
-    auto *intro = new QLabel(tr("Watches the SWR wfview reports while this program transmits. A limit counts when the SWR "
+    auto *intro = new QLabel(tr("Watches the SWR wfview reports while this program transmits. A level counts when the SWR "
                                 "stays above it for about half a second."));
     intro->setWordWrap(true);
     v->addWidget(intro);
+    const SwrSettings s = swrSettings();
     auto *f = new QFormLayout();
     const auto row = [&](const QString &text, const char *name, bool on, double value)
     {
         auto *b = new QCheckBox(text);
         b->setObjectName(QLatin1String(name) + QStringLiteral("On"));
         b->setChecked(on);
-        auto *s = new QDoubleSpinBox();
-        s->setObjectName(QLatin1String(name));
-        s->setRange(1.1, 10.0);
-        s->setDecimals(1);
-        s->setSingleStep(0.1);
-        s->setValue(value);
-        s->setEnabled(on);
-        connect(b, &QCheckBox::toggled, s, &QWidget::setEnabled);
-        f->addRow(b, s);
-        return std::make_pair(b, s);
+        auto *n = new QDoubleSpinBox();
+        n->setObjectName(QLatin1String(name));
+        n->setRange(1.1, 10.0);
+        n->setDecimals(1);
+        n->setSingleStep(0.1);
+        n->setValue(value);
+        n->setEnabled(on);
+        connect(b, &QCheckBox::toggled, n, &QWidget::setEnabled);
+        f->addRow(b, n);
+        return std::make_pair(b, n);
     };
-    const auto warn = row(tr("Warn me above"),
-                          "swrWarn",
-                          m_settings->value(QStringLiteral("Tx/SwrWarnOn"), true).toBool(),
-                          m_settings->value(QStringLiteral("Tx/SwrWarn"), 2.0).toDouble());
-    const auto stop = row(tr("Stop transmitting above"),
-                          "swrStop",
-                          m_settings->value(QStringLiteral("Tx/SwrStopOn"), false).toBool(),
-                          m_settings->value(QStringLiteral("Tx/SwrStop"), 3.0).toDouble());
+    const auto caution = row(tr("Level 1, caution: above"), "swrCaution", s.cautionOn, s.caution);
+    const auto high = row(tr("Level 2, high SWR: above"), "swrHigh", s.highOn, s.high);
+    auto *stop = new QCheckBox(tr("Stop transmitting at level 2"));
+    stop->setObjectName(QStringLiteral("swrStop"));
+    stop->setChecked(s.stop);
+    stop->setEnabled(s.highOn);
+    connect(high.first, &QCheckBox::toggled, stop, &QWidget::setEnabled);
+    f->addRow(QString(), stop);
     v->addLayout(f);
-    auto *what = new QLabel(tr("The warning turns the meter in the top bar red and shows a message in the status bar. The "
-                               "stop also turns off Enable Tx in the FT8/FT4 tab and the WSPR beacon, so nothing keys the "
-                               "radio again by itself. Options > Sound alerts has a sound for both. This does not "
-                               "replace the radio's own protection: the SWR arrives a moment late over the network, and "
-                               "how exact it is depends on the radio."));
+    // Level 2 is always the higher one.
+    const auto order = [caution, high]()
+    { high.second->setMinimum(caution.first->isChecked() ? std::min(10.0, caution.second->value() + 0.1) : 1.1); };
+    connect(caution.second, &QDoubleSpinBox::valueChanged, &dlg, order);
+    connect(caution.first, &QCheckBox::toggled, &dlg, order);
+    order();
+    auto *what = new QLabel(tr("Level 1 turns the meter in the top bar amber, level 2 red, and each shows a message in the "
+                               "status bar. The stop also turns off Enable Tx in the FT8/FT4 tab and the WSPR beacon, so "
+                               "nothing keys the radio again by itself. Options > Sound alerts has a sound for each "
+                               "level. This does not replace the radio's own protection: the SWR arrives a moment late "
+                               "over the network, and how exact it is depends on the radio."));
     what->setWordWrap(true);
     v->addWidget(what);
     const double last = m_powerWatch->lastPeakSwr();
@@ -1698,32 +1719,36 @@ void MainWindow::editSwrLimits()
     connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     v->addWidget(bb);
     // Tall enough for the wrapped texts at this width.
-    dlg.setMinimumSize(480, v->totalHeightForWidth(480));
+    dlg.setMinimumSize(500, v->totalHeightForWidth(500));
     if (dlg.exec() != QDialog::Accepted)
         return;
-    m_settings->setValue(QStringLiteral("Tx/SwrWarnOn"), warn.first->isChecked());
-    m_settings->setValue(QStringLiteral("Tx/SwrWarn"), warn.second->value());
-    m_settings->setValue(QStringLiteral("Tx/SwrStopOn"), stop.first->isChecked());
-    m_settings->setValue(QStringLiteral("Tx/SwrStop"), stop.second->value());
+    m_settings->setValue(QStringLiteral("Tx/SwrWarnOn"), caution.first->isChecked());
+    m_settings->setValue(QStringLiteral("Tx/SwrWarn"), caution.second->value());
+    m_settings->setValue(QStringLiteral("Tx/SwrHighOn"), high.first->isChecked());
+    m_settings->setValue(QStringLiteral("Tx/SwrHigh"), high.second->value());
+    m_settings->setValue(QStringLiteral("Tx/SwrHighStop"), stop->isChecked());
     loadSwrLimits();
 }
 
-void MainWindow::onSwrHigh(double swr, bool stop)
+void MainWindow::onSwrLevel(double swr, int level)
 {
-    m_alerts->trigger(alerts::HighSwr);
-    if (!stop)
+    m_alerts->trigger(level == 2 ? alerts::HighSwr : alerts::CautionSwr);
+    if (level < 2 || !m_swrStop)
     {
-        const QString t = tr("SWR is high: %1 (warning above %2). Check the antenna and the tuner.")
-                              .arg(swr, 0, 'f', 1)
-                              .arg(m_powerWatch->swrWarn(), 0, 'f', 1);
+        const QString t = level == 2 ? tr("SWR is high: %1 (level 2, above %2). Stop and check the antenna and the tuner.")
+                                           .arg(swr, 0, 'f', 1)
+                                           .arg(m_powerWatch->swrHighLimit(), 0, 'f', 1)
+                                     : tr("SWR caution: %1 (level 1, above %2). Check the antenna and the tuner.")
+                                           .arg(swr, 0, 'f', 1)
+                                           .arg(m_powerWatch->swrCaution(), 0, 'f', 1);
         log(t);
         statusBar()->showMessage(t, 15000);
         return;
     }
     stopTransmitting(tr("high SWR"));
-    const QString t = tr("SWR %1 is above your stop limit of %2: transmitting was stopped.")
+    const QString t = tr("SWR %1 is above your level 2 limit of %2: transmitting was stopped.")
                           .arg(swr, 0, 'f', 1)
-                          .arg(m_powerWatch->swrStop(), 0, 'f', 1);
+                          .arg(m_powerWatch->swrHighLimit(), 0, 'f', 1);
     log(t);
     statusBar()->showMessage(t, 15000);
     if (!m_swrBox)

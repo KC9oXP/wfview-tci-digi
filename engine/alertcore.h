@@ -28,7 +28,8 @@ enum Event
     TxStopped, // FT8 / FT4 stopped transmitting on its own (watchdog)
     NoPower, // TX output alarm
     LinkLost, // connection to wfview lost
-    HighSwr, // above the SWR warning or stop limit
+    CautionSwr, // SWR level 1
+    HighSwr, // SWR level 2
     EventCount
 };
 
@@ -39,7 +40,7 @@ inline bool hasMorse(Event e)
 // Goes ahead of what is waiting.
 inline bool urgent(Event e)
 {
-    return e == NoPower || e == LinkLost || e == HighSwr;
+    return e == NoPower || e == LinkLost || e == CautionSwr || e == HighSwr;
 }
 // Told after a transmission of ours. A call is not: an FT8 decode often comes just as the answer
 // to it starts going out, and would be told a period late.
@@ -310,6 +311,8 @@ inline std::vector<std::string> clips(Event e, const std::string &call, bool spe
         return {"no_output_power"};
     case LinkLost:
         return {"connection_lost"};
+    case CautionSwr:
+        return {"caution_swr"};
     case HighSwr:
         return {"high_swr"};
     case EventCount:
@@ -332,6 +335,8 @@ inline std::string chime(Event e)
         return "picture_received";
     case Logged:
         return "qso_logged";
+    case CautionSwr:
+        return "caution";
     default:
         return "warning";
     }
