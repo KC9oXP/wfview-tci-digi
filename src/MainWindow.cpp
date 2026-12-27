@@ -34,6 +34,7 @@
 #include "RxText.h"
 #include "SecretStore.h"
 #include "SessionLog.h"
+#include "SoundAlerts.h"
 #include "SpectrumEngine.h"
 #include "SquelchMeter.h"
 #include "SstvEngine.h"
@@ -109,6 +110,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <utility>
 
 #ifndef APP_VERSION
 #define APP_VERSION "0.0.0"
@@ -437,6 +439,8 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
             });
     addDockWidget(Qt::RightDockWidgetArea, m_qso);
     m_qso->hide();
+    m_alerts = new SoundAlerts(m_settings, this);
+    wireAlerts();
     buildFileMenu();
     buildMenus();
 
@@ -807,6 +811,7 @@ QWidget *MainWindow::buildConnectionBar()
     m_host->setMaximumWidth(180);
     h->addWidget(m_host);
     m_port = new QSpinBox();
+    m_port->setObjectName(QStringLiteral("tciPort"));
     m_port->setRange(1, 65535);
     m_port->setValue(m_settings->value(QStringLiteral("TCI/Port"), 50001).toInt());
     m_port->setToolTip(tr("wfview's TCI server port (Settings > External Control > TCI Server Port, default 50001)."));
@@ -1117,6 +1122,7 @@ void MainWindow::buildMenus()
     opts->addAction(tr("Callsign lookup (QRZ / HamQTH)..."), this, &MainWindow::editCallLookup);
     opts->addAction(tr("ALC warning..."), this, &MainWindow::editAlcLimit);
     opts->addAction(tr("TX output alarm..."), this, &MainWindow::editPowerAlarm);
+    opts->addAction(tr("Sound alerts..."), this, [this]() { m_alerts->editSettings(this); });
     opts->addAction(tr("Tune tone, CW ID and Auto TX level..."), this, [this]() { m_tools->editSettings(this); });
     opts->addAction(tr("PSK Reporter..."), this, &MainWindow::editPskReporter);
     opts->addSeparator();
@@ -1343,6 +1349,9 @@ void MainWindow::onStateChanged(TciClient::State state, const QString &message)
     switch (state)
     {
     case TciClient::State::Disconnected:
+        // Not after Disconnect or while closing, and once, not at every failed try to reconnect.
+        if (std::exchange(m_wasReady, false) && m_wantConnected)
+            m_alerts->trigger(alerts::LinkLost);
         m_powerWatch->resetSensorsSeen(); // the next server may not send tx_sensors
         m_connect->setText(tr("Connect"));
         UiStyle::connectButton(m_connect, UiStyle::Link::Off);
@@ -1366,6 +1375,7 @@ void MainWindow::onStateChanged(TciClient::State state, const QString &message)
         m_connState->setText(tr("Connected, waiting for the radio..."));
         break;
     case TciClient::State::Ready:
+        m_wasReady = true;
         m_connect->setText(tr("Disconnect"));
         UiStyle::connectButton(m_connect, UiStyle::Link::On);
         m_connState->setText(tr("%1  (%2)").arg(m_client->device(), m_client->protocol()));
@@ -1488,6 +1498,22 @@ void MainWindow::editPowerAlarm()
                              6000);
 }
 
+// What sets off the sound alerts, except the decoded text and the FT8 / FT4 decodes (feedSpotters,
+// ftDecoded), no output power (onNoPower) and a lost connection (onStateChanged).
+void MainWindow::wireAlerts()
+{
+    m_alerts->setTransmittingCheck([this]() { return anyTransmitting() || m_client->radioTransmitting(); });
+    connect(m_alerts, &SoundAlerts::message, this, &MainWindow::log);
+    m_alerts->setMyCall(m_psk->myCall().isEmpty() ? m_rtty->myCall() : m_psk->myCall());
+    connect(m_rtty, &RttyEngine::settingsChanged, this, [this]() { m_alerts->setMyCall(m_rtty->myCall()); });
+    for (ModemEngine *e : m_modems)
+        connect(e, &ModemEngine::settingsChanged, this, [this, e]() { m_alerts->setMyCall(e->myCall()); });
+    connect(m_sstv, &SstvEngine::pictureStarting, this, [this]() { m_alerts->trigger(alerts::PictureStart); });
+    connect(m_sstv, &SstvEngine::pictureReceived, this, [this]() { m_alerts->trigger(alerts::PictureDone); });
+    connect(m_qso, &QsoLogDock::qsoLogged, this, [this](const Qso &) { m_alerts->trigger(alerts::Logged); });
+    connect(m_ft, &FtEngine::halted, this, [this](const QString &) { m_alerts->trigger(alerts::TxStopped); });
+}
+
 void MainWindow::onNoPower(double maxW)
 {
     if (m_tools->autoLeveling())
@@ -1497,6 +1523,7 @@ void MainWindow::onNoPower(double maxW)
         return;
     }
     m_powerAlarmMaxW = maxW;
+    m_alerts->trigger(alerts::NoPower);
     const bool stop = m_powerAlarmStop && anyTransmitting();
     log(tr("TX output alarm: the radio put out %1 W (alarm below %2 W)%3. Check its data mode and DATA MOD "
            "input (LAN/USB).")
@@ -3000,6 +3027,7 @@ void MainWindow::ftDecoded(qint64 slotMs, int mode, const QVector<FtDecode> &dec
     const QString name = mode == 1 ? QStringLiteral("FT4") : QStringLiteral("FT8");
     for (const FtDecode &d : decodes)
     {
+        m_alerts->ftDecoded(d.msg);
         m_gridTracker->ftDecode(slotMs, d.snr, d.dt, d.freq, mode == 1, d.msg);
         if (dial <= 0 || !m_pskr->enabled())
             continue;
@@ -3046,10 +3074,11 @@ void MainWindow::feedSpotters(const QString &stream, const QString &mode, const 
 {
     const bool pskr = m_pskr->enabled() && m_pskr->autoDetect();
     const bool gt = m_gridTracker->enabled();
-    if (!pskr && !gt)
-        return;
     // Only what was received: our own sent text (and anything while keyed) is skipped.
     if (anyTransmitting() || m_client->radioTransmitting() || text.contains(QLatin1String("[TX]")))
+        return;
+    m_alerts->receivedText(stream, text);
+    if (!pskr && !gt)
         return;
     const qint64 rf = rfHz(audioHz);
     if (pskr)

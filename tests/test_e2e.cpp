@@ -33,6 +33,7 @@
 #include "SquelchControl.h"
 #include "SquelchMeter.h"
 #include "ImageView.h"
+#include "SoundAlerts.h"
 #include "SstvEngine.h"
 #include "SstvPanel.h"
 #include "TciClient.h"
@@ -103,6 +104,7 @@
 #include <cstdio>
 
 static int g_fail = 0;
+static QString g_alertShots; // --screens DIR: also the Sound alerts window
 #define CHECK(cond)                                                                                                    \
     do                                                                                                                 \
     {                                                                                                                  \
@@ -3256,6 +3258,219 @@ MyCall=KC9OXP
     }
 }
 
+// Options > Sound alerts...: all off at first; what is ticked sounds, in the ticked modes only, held
+// while transmitting; the settings window; the sounds themselves (not played here).
+static void runSoundAlerts()
+{
+    std::printf("\n=== 1.0.3: sound alerts ===\n");
+    MockTciServer server;
+    server.listen();
+    QTemporaryDir tmp;
+    QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("TCI/Port"), server.port());
+    settings.setValue(QStringLiteral("TCI/ConnectOnStart"), true);
+    settings.setValue(QStringLiteral("Station/MyCall"), QStringLiteral("KC9OXP"));
+    settings.setValue(QStringLiteral("Paths/Data"), tmp.filePath(QStringLiteral("data")));
+    MainWindow w(&settings);
+    w.show();
+    auto *client = w.findChild<TciClient *>();
+    CHECK(waitFor([&] { return client->isReady(); }, 5000));
+    auto *al = w.findChild<SoundAlerts *>();
+    auto *cw = w.findChild<CwDecoder *>();
+    auto *rtty = w.findChild<RttyEngine *>();
+    auto *ft = w.findChild<FtEngine *>();
+    auto *sstv = w.findChild<SstvEngine *>();
+    auto *qso = w.findChild<QsoLogDock *>();
+    CHECK(al && cw && rtty && ft && sstv && qso);
+    if (!al || !cw || !rtty || !ft || !sstv || !qso)
+        return;
+    for (QPushButton *b : w.findChildren<QPushButton *>())
+        if (b->objectName() == QStringLiteral("decodeButton") && b->isChecked())
+            b->click(); // only this test's texts
+    pump(300);
+    QStringList got;
+    QObject::connect(al,
+                     &SoundAlerts::playing,
+                     al,
+                     [&got](int e, const QString &call) { got << QStringLiteral("%1:%2").arg(e).arg(call); });
+    const auto ftMsg = [&](const char *m)
+    {
+        FtDecode d;
+        d.slotMs = 1700000000000LL;
+        d.freq = 1200;
+        d.msg = QLatin1String(m);
+        emit ft->decoded(d.slotMs, 0, {d});
+    };
+    const auto everything = [&]()
+    {
+        ftMsg("KC9OXP WL7OU BP51");
+        emit cw->textAppended(QStringLiteral("KC9OXP DE W1AW K "));
+        emit sstv->pictureStarting();
+        emit sstv->pictureReceived();
+        emit qso->qsoLogged(Qso());
+        emit ft->halted(QStringLiteral("test"));
+        pump(200);
+    };
+    // Off until ticked, all of it.
+    CHECK(!al->config().on);
+    bool anyTick = false;
+    for (const AlertConfig::Row &r : al->config().rows)
+        anyTick = anyTick || r.any() || !r.modes.isEmpty();
+    CHECK(!anyTick);
+    everything();
+    CHECK(got.isEmpty());
+
+    // The settings window: ticks, test buttons, hint; OK saves.
+    bool seen = false;
+    QTimer::singleShot(300,
+                       &w,
+                       [&]()
+                       {
+                           auto *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                           CHECK(dlg && dlg->objectName() == QStringLiteral("soundAlertsDialog"));
+                           if (!dlg)
+                               return;
+                           seen = true;
+                           const auto box = [dlg](const char *n) { return dlg->findChild<QCheckBox *>(QLatin1String(n)); };
+                           int ticked = 0;
+                           for (QCheckBox *b : dlg->findChildren<QCheckBox *>())
+                               ticked += b->isChecked();
+                           CHECK(ticked == 0);
+                           auto *hint = dlg->findChild<QLabel *>(QStringLiteral("alertsHint"));
+                           auto *test = dlg->findChild<QPushButton *>(QStringLiteral("alertCallingTest"));
+                           CHECK(hint && test && !test->isEnabled() && hint->isHidden());
+                           if (g_alertShots.size())
+                               dlg->grab().save(QDir(g_alertShots).filePath(QStringLiteral("alerts-first.png")));
+                           box("alertCallingVoice")->click();
+                           CHECK(test->isEnabled() && hint->text().contains(QStringLiteral("off"))
+                                 && hint->text().contains(QStringLiteral("mode")));
+                           box("alertsOn")->click();
+                           box("alertCallingModeFT")->click();
+                           CHECK(hint->isHidden());
+                           box("alertCallingChime")->click();
+                           CHECK(!dlg->findChild<QCheckBox *>(QStringLiteral("alertNoPowerMorse")));
+                           test->click(); // silent here; must not crash
+                           if (g_alertShots.size())
+                               dlg->grab().save(QDir(g_alertShots).filePath(QStringLiteral("alerts-set.png")));
+                           dlg->accept();
+                       });
+    al->editSettings(&w);
+    CHECK(seen);
+    CHECK(settings.value(QStringLiteral("Alerts/On")).toBool()
+          && settings.value(QStringLiteral("Alerts/Calling/Voice")).toBool()
+          && settings.value(QStringLiteral("Alerts/Calling/Modes")).toStringList() == QStringList{QStringLiteral("FT")});
+    everything();
+    std::printf("  heard: %s\n", qPrintable(got.join(QLatin1Char(' '))));
+    CHECK(got == QStringList{QStringLiteral("0:WL7OU")}); // only calling, only FT8
+    ftMsg("KC9OXP WL7OU -12");
+    pump(100);
+    CHECK(got.size() == 1); // the same station again: once
+
+    AlertConfig c = al->config();
+    c.watch = QStringLiteral("VK9* W1AW");
+    for (AlertConfig::Row &r : c.rows)
+        r.voice = true;
+    c.rows[alerts::Calling].modes = {QStringLiteral("CW")};
+    c.rows[alerts::Watched].modes = {QStringLiteral("FT"), QStringLiteral("RTTY"), QStringLiteral("CW")};
+    al->setConfig(c);
+    AlertConfig back;
+    back.load(&settings);
+    CHECK(back.on && back.watch == c.watch && back.rows[alerts::Watched].modes == c.rows[alerts::Watched].modes
+          && back.rows[alerts::LinkLost].voice && !back.rows[alerts::LinkLost].chime);
+    got.clear();
+    everything();
+    std::printf("  heard: %s\n", qPrintable(got.join(QLatin1Char(' '))));
+    // W1AW is on the watch list and calling: one alert.
+    CHECK(got.contains(QStringLiteral("0:W1AW")) && !got.contains(QStringLiteral("1:W1AW"))
+          && !got.contains(QStringLiteral("0:WL7OU")));
+    for (const char *e : {"2:", "3:", "4:", "5:"})
+        CHECK(got.contains(QLatin1String(e)));
+    got.clear();
+    emit rtty->textAppended(QStringLiteral("CQ CQ DE VK9XY VK9XY K "));
+    pump(100);
+    CHECK(got == QStringList{QStringLiteral("1:VK9XY")});
+
+    // Transmitting: a logged QSO waits for the end, no output power does not; our own echo is not a call.
+    got.clear();
+    auto *psk = w.findChild<PskEngine *>();
+    psk->send(QStringLiteral("test test test test test test\n"));
+    CHECK(waitFor([&] { return client->radioTransmitting(); }, 4000));
+    emit qso->qsoLogged(Qso());
+    emit cw->textAppended(QStringLiteral("KC9OXP DE K7XYZ K "));
+    pump(700);
+    CHECK(got.isEmpty());
+    al->trigger(alerts::NoPower);
+    CHECK(got == QStringList{QStringLiteral("6:")});
+    CHECK(waitFor([&] { return !client->radioTransmitting() && got.size() == 2; }, 20000));
+    CHECK(got.last() == QStringLiteral("4:"));
+
+    // The sounds: every clip is there, and the volume works.
+    AlertConfig r;
+    for (AlertConfig::Row &row : r.rows)
+        row.voice = true;
+    r.volume = 100;
+    const double perSec = 2.0 * SoundAlerts::sampleRate;
+    for (const char *voice : {"man", "woman"})
+    {
+        r.voiceName = QLatin1String(voice);
+        const QByteArray none = SoundAlerts::render(r, alerts::Calling, QStringLiteral("A"), QString());
+        int missing = 0;
+        for (const QChar ch : QStringLiteral("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/"))
+        {
+            // each letter, digit and slash adds at least 0.15 s
+            const QByteArray two
+                = SoundAlerts::render(r, alerts::Calling, QStringLiteral("A") + ch + QStringLiteral("A"), QString());
+            const QByteArray one = SoundAlerts::render(r, alerts::Calling, QStringLiteral("AA"), QString());
+            if (two.size() - one.size() < 0.15 * perSec)
+                ++missing;
+        }
+        CHECK(missing == 0 && !none.isEmpty());
+        for (int e = 0; e < alerts::EventCount; ++e)
+            CHECK(SoundAlerts::render(r, alerts::Event(e), QString(), QString()).size() > 0.8 * perSec);
+    }
+    const auto peak = [](const QByteArray &b)
+    {
+        int m = 0;
+        for (qsizetype i = 0; i + 1 < b.size(); i += 2)
+            m = std::max(m, std::abs(int(*reinterpret_cast<const qint16 *>(b.constData() + i))));
+        return m;
+    };
+    for (const char *style : {"marimba", "soft-bell", "radio-beep"})
+        for (int e = 0; e < alerts::EventCount; ++e)
+        {
+            AlertConfig ch;
+            ch.chimeStyle = QLatin1String(style);
+            ch.volume = 100;
+            ch.rows[e].chime = true;
+            CHECK(peak(SoundAlerts::render(ch, alerts::Event(e), QString(), QString())) > 3000);
+        }
+    const int loud = peak(SoundAlerts::render(r, alerts::Logged, QString(), QString()));
+    r.volume = 50;
+    CHECK(std::abs(peak(SoundAlerts::render(r, alerts::Logged, QString(), QString())) - loud / 4) < loud / 20);
+    AlertConfig m;
+    m.rows[alerts::Calling].morse = true;
+    m.volume = 100;
+    const QByteArray cwPcm = SoundAlerts::render(m, alerts::Calling, QStringLiteral("PARIS"), QString());
+    CHECK(std::abs(cwPcm.size() / perSec - 0.25 - 46 * 1.2 / 25) < 0.15); // PARIS: 43 dits + the last letter space
+
+    // The connection drops: said once. Disconnect by hand: not.
+    got.clear();
+    QMetaObject::invokeMethod(&w, "toggleConnection");
+    CHECK(waitFor([&] { return client->state() == TciClient::State::Disconnected; }, 3000));
+    pump(300);
+    CHECK(got.isEmpty());
+    {
+        MockTciServer second;
+        second.listen();
+        w.findChild<QSpinBox *>(QStringLiteral("tciPort"))->setValue(second.port());
+        QMetaObject::invokeMethod(&w, "toggleConnection");
+        CHECK(waitFor([&] { return client->isReady(); }, 5000));
+    } // the server is gone
+    CHECK(waitFor([&] { return !got.isEmpty(); }, 5000));
+    pump(6000); // a failed try to reconnect
+    CHECK(got == QStringList{QStringLiteral("7:")});
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -3263,6 +3478,7 @@ int main(int argc, char *argv[])
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     // No first-start WSJT-X question in every window the tests open (its own test builds it).
     app.setProperty("noFirstRunQuestions", true);
+    app.setProperty("silentAlerts", true); // no sounds from the computer running the tests
     const QStringList args = app.arguments();
     const int serve = args.indexOf(QStringLiteral("--serve"));
     if (serve >= 0)
@@ -3293,6 +3509,14 @@ int main(int argc, char *argv[])
         return 0; // the checks look for English texts; the pictures are the result
     }
 
+    if (args.contains(QStringLiteral("--screens")))
+        g_alertShots = args.value(args.indexOf(QStringLiteral("--screens")) + 1, QStringLiteral("."));
+    if (args.contains(QStringLiteral("--alerts"))) // only this part
+    {
+        runSoundAlerts();
+        std::printf(g_fail ? "\nFAILED: %d\n" : "\nALL PASSED\n", g_fail);
+        return g_fail ? 1 : 0;
+    }
     const bool onlyNew = args.contains(QStringLiteral("--new"));
     if (!onlyNew)
     {
@@ -3313,6 +3537,7 @@ int main(int argc, char *argv[])
     runFtBusyBand();
     runFtDataMode();
     runQsoPower();
+    runSoundAlerts();
     runSstvRedecode();
     runWwv();
     runMemories();

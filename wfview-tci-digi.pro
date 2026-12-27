@@ -8,7 +8,7 @@ QT += widgets websockets network
 CONFIG += c++17
 CONFIG -= console
 
-VERSION = 1.0.2
+VERSION = 1.0.3
 DEFINES += APP_VERSION=\\\"$$VERSION\\\"
 
 win32 {
@@ -18,7 +18,7 @@ win32 {
     RC_ICONS = icons/wfview-tci-digi.ico
     msvc: QMAKE_CXXFLAGS += /utf-8
     DEFINES += _USE_MATH_DEFINES NOMINMAX
-    LIBS += -lshell32 -ladvapi32 -lcrypt32
+    LIBS += -lshell32 -ladvapi32 -lcrypt32 -lwinmm
 }
 
 INCLUDEPATH += src engine engine/ggmorse/include
@@ -40,6 +40,9 @@ HEADERS += \
     src/RsidEngine.h \
     src/HellEngine.h \
     src/SpectrumEngine.h \
+    src/AlertAudio.h \
+    src/SoundAlerts.h \
+    engine/alertcore.h \
     src/WaterfallWidget.h \
     src/HellWidget.h \
     src/ModemPanel.h \
@@ -168,6 +171,8 @@ SOURCES += \
     src/RsidEngine.cpp \
     src/HellEngine.cpp \
     src/SpectrumEngine.cpp \
+    src/AlertAudio.cpp \
+    src/SoundAlerts.cpp \
     src/WaterfallWidget.cpp \
     src/HellWidget.cpp \
     src/ModemPanel.cpp \

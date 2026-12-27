@@ -63,6 +63,7 @@ class QSpinBox;
 class QTabWidget;
 class RttyEngine;
 class RttyPanel;
+class SoundAlerts;
 class SpectrumEngine;
 class RsidEngine;
 class TxPowerWatch;
@@ -273,6 +274,9 @@ private:
     TxPowerWatch *m_powerWatch = nullptr;
     bool m_powerAlarmStop = true; // stop transmitting (true) or only warn
     QPointer<QMessageBox> m_powerAlarmBox;
+    SoundAlerts *m_alerts = nullptr; // Options > Sound alerts...
+    bool m_wasReady = false; // connected to wfview and the radio known (for the connection-lost alert)
+    void wireAlerts();
     PowerAlarmState m_powerAlarmState = PowerAlarmState::Stopped;
     double m_powerAlarmMaxW = 0.0;
     QTabWidget *m_tabs = nullptr;

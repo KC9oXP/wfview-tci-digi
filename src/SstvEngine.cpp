@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 // ---------------------------------------------------------------------------
 // Worker
@@ -231,6 +232,8 @@ SstvEngine::SstvEngine(QObject *parent)
                     emit logLine(tr("[SSTV] %1 found from its sync timing (no VIS), receiving from here\n")
                                      .arg(QLatin1String(sstv::info(mode).name)));
                 emit imageStarted(mode, noVis);
+                if (!std::exchange(m_manualStart, false))
+                    emit pictureStarting();
             });
     connect(m_worker,
             &SstvDecoderWorker::imageUpdated,
@@ -293,6 +296,7 @@ SstvEngine::SstvEngine(QObject *parent)
                                      .arg(shown));
                     return;
                 }
+                emit pictureReceived();
                 setStatus(tr("Received %1 (%2 of %3 lines), saved %4").arg(name).arg(lines).arg(h).arg(shown));
                 emit logLine(tr("[SSTV] received %1, %2 of %3 lines, saved %4\n")
                                  .arg(name)
@@ -536,6 +540,7 @@ void SstvEngine::startManual(int mode)
 {
     if (!decoding())
         setDecoding(true);
+    m_manualStart = true;
     QMetaObject::invokeMethod(m_worker, "startManual", Qt::QueuedConnection, Q_ARG(int, mode));
 }
 

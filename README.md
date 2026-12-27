@@ -56,6 +56,8 @@ Around the modes:
 - **Transmit safety:** TX output alarm (no power out: stop or warn), TX time limit, ALC
   warning, power/ALC/SWR in the top bar, watchdogs that drop PTT if anything stalls.
   *Auto TX level* sets the level from the ALC.
+- **Sound alerts** (all off until you tick them): a chime, a voice or Morse when someone calls you,
+  a call you watch for is heard, an SSTV picture comes in, a QSO is logged and more.
 - **RSID:** hears the ID burst fldigi sends ahead of a transmission and switches to that
   mode, tab and frequency (and back again when it ends).
 - **Memories and presets:** a list of digital-mode calling frequencies with US license
@@ -628,6 +630,18 @@ type and press Enter; Esc cancels.
   slow disk does not interrupt a transmission. If the window hangs for 15 s, PTT is released.
 - Watchdogs release PTT if the server never asks for TX audio, the radio does not go to
   transmit, or the radio drops out of transmit (e.g. wfview's PTT timeout).
+- **Sound alerts** (Options > *Sound alerts...*, everything off until ticked): for each alert tick a
+  chime, a voice and / or Morse (played in that order): someone is calling you, a call you are watching
+  for, SSTV picture starting / received, QSO logged, FT8/FT4 transmit stopped by the watchdog, no output
+  power (needs the TX output alarm), connection to wfview lost. The two call alerts also need the modes
+  ticked they are wanted in. The voice (a man or a woman, in English) spells the call: "Whiskey one Alpha
+  Whiskey is calling you". The watch list takes calls and beginnings (`VK9*`). *Test* plays a row as it
+  is ticked. A station is told again only after it has not been heard for 5 minutes (adjustable). In the
+  text modes a call to you is your call followed by `DE` and theirs; your call alone is told as "a
+  station is calling you" after 12 s. FT8/FT4 is the most reliable; garbled text can hide a call.
+  Alerts play on a sound device of this computer, never into the transmit audio, and wait until you
+  stop transmitting, except no output power and connection lost. Choose your speakers, not the radio's
+  own USB sound device. Linux needs `paplay` or `aplay`.
 - **TX output alarm** (Options > *TX output alarm...*, on by default): 2.5 s after the
   radio keys for this program, if the highest output wfview reports is below the alarm
   level (default 1.0 W), the program either stops transmitting and tells you, or keeps
@@ -985,6 +999,8 @@ g++ -std=c++17 -O2 -Iengine tests/test_rsid.cpp engine/rsidcore.cpp engine/spect
 g++ -std=c++17 -O2 -Iengine tests/test_wspr.cpp engine/wsprcore.cpp engine/wsprd/*.cpp -o test_wspr
 # FT8/FT4 message parsing and WSJT-X's QSO sequencing (both sides of a QSO, double-clicks)
 g++ -std=c++17 -O2 -Iengine tests/test_ftxqso.cpp -o test_ftxqso
+# Sound alerts: who is calling, the watch list, one alert per caller, which clips are played
+g++ -std=c++17 -O2 -Iengine tests/test_alerts.cpp -o test_alerts && ./test_alerts
 # The average of the received DTs (one value per station, far-off ones left out)
 g++ -std=c++17 -O2 -Iengine tests/test_ftxclock.cpp -o test_ftxclock
 # FT8/FT4 engine in real time with the library (~3.5 min): decodes WSJT-X-made signals, the DT
@@ -1093,5 +1109,7 @@ Boost-free CRC added - see `engine/wsjtx/README.md`. The FT8/FT4 QSO sequencing 
 WSJT-X's `MainWindow::processMessage`; worked before and the decode highlighting follow WSJT-X's
 `WorkedBefore`, `AD1CCty`, `DecodeHighlightingModel` and `DisplayText`. `resources/cty.dat` is
 AD1C's country file (country-files.com, free to use and pass on; see
-`resources/cty.dat_copyright.txt`). `resources/gridstate.txt` is made from Natural Earth's
+`resources/cty.dat_copyright.txt`). The voices in `resources/sounds` were made with
+the Kokoro-82M v1.0 text-to-speech model (voices am_michael and af_heart, Apache License 2.0; see
+`resources/sounds/LICENSE-Kokoro.txt`); the chimes were made for this program. `resources/gridstate.txt` is made from Natural Earth's
 1:50m admin-1 boundaries (public domain) by `tools/make-gridstate.py`.

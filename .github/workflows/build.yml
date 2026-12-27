@@ -41,6 +41,8 @@ jobs:
           ./test_ftxqso
           g++ -std=c++17 -O2 -Wall -Iengine tests/test_ftxclock.cpp -o test_ftxclock
           ./test_ftxclock
+          g++ -std=c++17 -O2 -Wall -Iengine tests/test_alerts.cpp -o test_alerts
+          ./test_alerts
           g++ -std=c++17 -O2 -Wall -Iengine tests/test_workedb4.cpp -o test_workedb4
           ./test_workedb4
           g++ -std=c++17 -O2 -Wall -Isrc -Iengine tests/test_protocol.cpp src/tciprotocol.cpp engine/rttycore.cpp engine/rttytxsource.cpp -o test_protocol
@@ -240,7 +242,7 @@ jobs:
             $code = $ts.BaseName -replace '^wfview_tci_digi_', ''
             if (-not (Select-String -Path languages.txt -Pattern "^$code " -Quiet)) { throw "Translation $code missing from the build" }
           }
-          Copy-Item README.md, LICENSE $out\
+          Copy-Item README.md, LICENSE, resources\sounds\LICENSE-Kokoro.txt $out\
           Compress-Archive -Path "$out\*" -DestinationPath "$out.zip"
           "ZIP=$out.zip" | Out-File -FilePath $env:GITHUB_ENV -Append
       - uses: actions/upload-artifact@v4

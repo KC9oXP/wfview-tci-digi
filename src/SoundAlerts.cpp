@@ -1,0 +1,617 @@
+#include "SoundAlerts.h"
+
+#include "AlertAudio.h"
+#include "cwtxcore.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDateTime>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFile>
+#include <QFormLayout>
+#include <QFrame>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSettings>
+#include <QSlider>
+#include <QSpinBox>
+#include <QVBoxLayout>
+#include <QtEndian>
+#include <algorithm>
+#include <cmath>
+
+using alerts::Event;
+
+namespace
+{
+constexpr int kMaxWaiting = 4; // more than this is stale news; the oldest go
+constexpr qint64 kStaleMs = 120000; // an alert held longer than this by a transmission is dropped
+constexpr double kPi = 3.14159265358979323846;
+
+const char *const kEventKeys[alerts::EventCount]
+    = {"Calling", "Watched", "PictureStart", "PictureDone", "Logged", "TxStopped", "NoPower", "LinkLost"};
+
+// The samples of one of the built-in clips (24 kHz, 16-bit, mono WAV).
+QByteArray clip(const QString &name)
+{
+    QFile f(QStringLiteral(":/sounds/%1.wav").arg(name));
+    if (!f.open(QIODevice::ReadOnly))
+        return QByteArray();
+    const QByteArray d = f.readAll();
+    // Chunks after "RIFF....WAVE".
+    for (qsizetype i = 12; i + 8 <= d.size();)
+    {
+        const quint32 n = qFromLittleEndian<quint32>(d.constData() + i + 4);
+        if (d.mid(i, 4) == "data")
+            return d.mid(i + 8, n);
+        i += 8 + qsizetype(n) + (n & 1);
+    }
+    return QByteArray();
+}
+
+QByteArray silence(double sec)
+{
+    return QByteArray(2 * int(sec * SoundAlerts::sampleRate), '\0');
+}
+
+std::string morseCode(char c)
+{
+    const char *code = cw::morse(c);
+    return code ? code : "";
+}
+
+QByteArray morse(const QString &text, int wpm)
+{
+    const int dit = int(1.2 / std::clamp(wpm, 5, 60) * SoundAlerts::sampleRate);
+    const int edge = SoundAlerts::sampleRate * 6 / 1000;
+    QByteArray out;
+    for (const QChar &ch : text)
+    {
+        const std::string code = morseCode(ch.toLatin1());
+        for (char c : code)
+        {
+            const int n = dit * (c == '-' ? 3 : 1);
+            QByteArray el(2 * n, '\0');
+            auto *p = reinterpret_cast<qint16 *>(el.data());
+            for (int i = 0; i < n; ++i)
+            {
+                const double e = std::min({1.0, double(i) / edge, double(n - 1 - i) / edge});
+                p[i] = qint16(8200 * (0.5 - 0.5 * std::cos(kPi * e)) * std::sin(2 * kPi * 650.0 * i / SoundAlerts::sampleRate));
+            }
+            out += el + QByteArray(2 * dit, '\0');
+        }
+        out += QByteArray(4 * dit, '\0');
+    }
+    return out;
+}
+
+QString titleOf(Event e)
+{
+    switch (e)
+    {
+    case alerts::Calling:
+        return SoundAlerts::tr("Someone is calling you");
+    case alerts::Watched:
+        return SoundAlerts::tr("A call you are watching for");
+    case alerts::PictureStart:
+        return SoundAlerts::tr("SSTV picture starting");
+    case alerts::PictureDone:
+        return SoundAlerts::tr("SSTV picture received");
+    case alerts::Logged:
+        return SoundAlerts::tr("QSO logged");
+    case alerts::TxStopped:
+        return SoundAlerts::tr("FT8/FT4 transmit stopped by the watchdog");
+    case alerts::NoPower:
+        return SoundAlerts::tr("No output power");
+    case alerts::LinkLost:
+        return SoundAlerts::tr("Connection to wfview lost");
+    case alerts::EventCount:
+        break;
+    }
+    return QString();
+}
+
+bool hasModes(Event e)
+{
+    return e == alerts::Calling || e == alerts::Watched;
+}
+} // namespace
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+void AlertConfig::load(QSettings *s)
+{
+    const AlertConfig d;
+    s->beginGroup(QStringLiteral("Alerts"));
+    on = s->value(QStringLiteral("On"), false).toBool();
+    watch = s->value(QStringLiteral("Watch")).toString();
+    voiceName = s->value(QStringLiteral("Voice")).toString() == QLatin1String("woman") ? QStringLiteral("woman")
+                                                                                       : QStringLiteral("man");
+    chimeStyle = s->value(QStringLiteral("ChimeStyle"), d.chimeStyle).toString();
+    if (chimeStyle != QLatin1String("soft-bell") && chimeStyle != QLatin1String("radio-beep"))
+        chimeStyle = d.chimeStyle;
+    volume = std::clamp(s->value(QStringLiteral("Volume"), d.volume).toInt(), 0, 100);
+    morseWpm = std::clamp(s->value(QStringLiteral("MorseWpm"), d.morseWpm).toInt(), 10, 50);
+    device = s->value(QStringLiteral("Device")).toString();
+    onlyInBackground = s->value(QStringLiteral("OnlyInBackground"), false).toBool();
+    repeatMin = std::clamp(s->value(QStringLiteral("RepeatMin"), d.repeatMin).toInt(), 1, 60);
+    for (int e = 0; e < alerts::EventCount; ++e)
+    {
+        s->beginGroup(QLatin1String(kEventKeys[e]));
+        rows[e].chime = s->value(QStringLiteral("Chime"), false).toBool();
+        rows[e].voice = s->value(QStringLiteral("Voice"), false).toBool();
+        rows[e].morse = alerts::hasMorse(Event(e)) && s->value(QStringLiteral("Morse"), false).toBool();
+        const QStringList m = s->value(QStringLiteral("Modes")).toStringList();
+        rows[e].modes = QSet<QString>(m.begin(), m.end());
+        s->endGroup();
+    }
+    s->endGroup();
+}
+
+void AlertConfig::save(QSettings *s) const
+{
+    s->beginGroup(QStringLiteral("Alerts"));
+    s->setValue(QStringLiteral("On"), on);
+    s->setValue(QStringLiteral("Watch"), watch);
+    s->setValue(QStringLiteral("Voice"), voiceName);
+    s->setValue(QStringLiteral("ChimeStyle"), chimeStyle);
+    s->setValue(QStringLiteral("Volume"), volume);
+    s->setValue(QStringLiteral("MorseWpm"), morseWpm);
+    s->setValue(QStringLiteral("Device"), device);
+    s->setValue(QStringLiteral("OnlyInBackground"), onlyInBackground);
+    s->setValue(QStringLiteral("RepeatMin"), repeatMin);
+    for (int e = 0; e < alerts::EventCount; ++e)
+    {
+        s->beginGroup(QLatin1String(kEventKeys[e]));
+        s->setValue(QStringLiteral("Chime"), rows[e].chime);
+        s->setValue(QStringLiteral("Voice"), rows[e].voice);
+        if (alerts::hasMorse(Event(e)))
+            s->setValue(QStringLiteral("Morse"), rows[e].morse);
+        if (hasModes(Event(e)))
+        {
+            QStringList m(rows[e].modes.begin(), rows[e].modes.end());
+            m.sort();
+            s->setValue(QStringLiteral("Modes"), m);
+        }
+        s->endGroup();
+    }
+    s->endGroup();
+}
+
+// ---------------------------------------------------------------------------
+// Alerts
+// ---------------------------------------------------------------------------
+
+SoundAlerts::SoundAlerts(QSettings *settings, QObject *parent)
+    : QObject(parent)
+    , m_settings(settings)
+{
+    m_audio = new AlertAudio(this);
+    m_cfg.load(settings);
+    m_silent = qApp && qApp->property("silentAlerts").toBool(); // set by the end-to-end test
+    m_calls.watch = alerts::watchList(m_cfg.watch.toStdString());
+    connect(m_audio,
+            &AlertAudio::finished,
+            this,
+            [this](const QString &error)
+            {
+                if (!error.isEmpty() && error != m_lastError)
+                    emit message(tr("Sound alert: %1.").arg(error));
+                m_lastError = error;
+                next();
+            });
+    // Your call with no "DE <call>" after it, and alerts that waited for the end of a transmission.
+    m_tick.setInterval(500);
+    connect(&m_tick,
+            &QTimer::timeout,
+            this,
+            [this]()
+            {
+                if (!m_cfg.on)
+                    return;
+                hits(m_calls.tick(QDateTime::currentSecsSinceEpoch()), QString());
+                next();
+            });
+    m_tick.start();
+}
+
+const QStringList &SoundAlerts::modeKeys()
+{
+    static const QStringList keys = {QStringLiteral("FT"),
+                                     QStringLiteral("CW"),
+                                     QStringLiteral("RTTY"),
+                                     QStringLiteral("PSK"),
+                                     QStringLiteral("Olivia"),
+                                     QStringLiteral("MT63"),
+                                     QStringLiteral("AMTOR")};
+    return keys;
+}
+
+void SoundAlerts::setMyCall(const QString &call)
+{
+    m_myCall = call.trimmed().toUpper();
+    m_calls.myCall = m_myCall.toStdString();
+}
+
+void SoundAlerts::setConfig(const AlertConfig &c)
+{
+    m_cfg = c;
+    m_cfg.save(m_settings);
+    m_calls.watch = alerts::watchList(m_cfg.watch.toStdString());
+    m_calls.clear();
+    m_limit.clear();
+    if (!m_cfg.on)
+        m_queue.clear();
+}
+
+void SoundAlerts::receivedText(const QString &stream, const QString &text)
+{
+    if (!wants(alerts::Calling) && !wants(alerts::Watched))
+        return;
+    const QString mode = stream.section(QLatin1Char('#'), 0, 0);
+    // A mode ticked for neither is not followed at all (its "someone is calling" comes from tick()).
+    if (!(wants(alerts::Calling) && m_cfg.rows[alerts::Calling].modes.contains(mode))
+        && !(wants(alerts::Watched) && m_cfg.rows[alerts::Watched].modes.contains(mode)))
+        return;
+    hits(m_calls.text(stream.toStdString(), text.toStdString(), QDateTime::currentSecsSinceEpoch()), mode);
+}
+
+void SoundAlerts::ftDecoded(const QString &msg)
+{
+    if (wants(alerts::Calling) || wants(alerts::Watched))
+        hits(m_calls.ft(msg.toStdString()), QStringLiteral("FT"));
+}
+
+void SoundAlerts::hits(const std::vector<alerts::Hit> &list, const QString &mode)
+{
+    // A watched station that is calling you gets one alert, not two.
+    QSet<QString> told;
+    for (const alerts::Hit &h : list)
+    {
+        const QString call = QString::fromStdString(h.call);
+        const QString m = mode.isEmpty() ? QString::fromStdString(h.stream).section(QLatin1Char('#'), 0, 0) : mode;
+        if (h.event == alerts::Calling && wants(h.event) && m_cfg.rows[h.event].modes.contains(m))
+            told.insert(call);
+        else if (h.event == alerts::Watched && told.contains(call))
+            continue;
+        trigger(h.event, call, m);
+    }
+}
+
+void SoundAlerts::trigger(Event e, const QString &call, const QString &mode)
+{
+    if (!wants(e))
+        return;
+    if (hasModes(e))
+    {
+        if (!m_cfg.rows[e].modes.contains(mode))
+            return;
+    }
+    if (m_cfg.onlyInBackground && QApplication::activeWindow())
+        return;
+    if (hasModes(e)
+        && !m_limit.due(e, call.toStdString(), QDateTime::currentSecsSinceEpoch(), m_cfg.repeatMin * 60))
+        return;
+    const Waiting w{e, call, QDateTime::currentMSecsSinceEpoch()};
+    if (alerts::urgent(e))
+        m_queue.prepend(w);
+    else
+        m_queue.append(w);
+    while (m_queue.size() > kMaxWaiting)
+        m_queue.removeAt(alerts::urgent(m_queue.first().event) ? 1 : 0);
+    next();
+}
+
+void SoundAlerts::next()
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    while (!m_queue.isEmpty() && now - m_queue.first().atMs > kStaleMs)
+        m_queue.removeFirst();
+    if (m_queue.isEmpty() || m_audio->busy())
+        return;
+    if (!alerts::urgent(m_queue.first().event) && m_transmitting && m_transmitting())
+        return; // tick() looks again
+    const Waiting w = m_queue.takeFirst();
+    const QByteArray pcm = render(m_cfg, w.event, w.call, m_myCall);
+    if (pcm.isEmpty())
+        return;
+    emit playing(w.event, w.call);
+    if (!m_silent)
+        m_audio->play(pcm, sampleRate, m_cfg.device);
+}
+
+QByteArray SoundAlerts::render(const AlertConfig &c, Event e, const QString &call, const QString &myCall)
+{
+    const AlertConfig::Row &r = c.rows[e];
+    QByteArray pcm;
+    if (r.chime)
+        pcm += clip(QStringLiteral("chime-%1/%2").arg(c.chimeStyle, QString::fromStdString(alerts::chime(e))));
+    if (r.voice)
+    {
+        if (!pcm.isEmpty())
+            pcm += silence(0.05);
+        for (const std::string &name : alerts::clips(e, call.toStdString()))
+            pcm += clip(c.voiceName + QLatin1Char('/') + QString::fromStdString(name)) + silence(0.02);
+    }
+    if (r.morse)
+    {
+        if (!pcm.isEmpty())
+            pcm += silence(0.3);
+        pcm += morse(QString::fromStdString(alerts::morseText(e, call.toStdString(), myCall.toStdString())), c.morseWpm);
+    }
+    if (pcm.isEmpty())
+        return pcm;
+    // Squared, so the slider's middle sounds like half as loud.
+    const double g = c.volume / 100.0 * c.volume / 100.0;
+    auto *p = reinterpret_cast<qint16 *>(pcm.data());
+    for (qsizetype i = 0; i < pcm.size() / 2; ++i)
+        p[i] = qint16(std::lround(p[i] * g));
+    // A sound device waking up swallows the first moment.
+    return silence(0.15) + pcm + silence(0.1);
+}
+
+// ---------------------------------------------------------------------------
+// Options > Sound alerts...
+// ---------------------------------------------------------------------------
+
+void SoundAlerts::editSettings(QWidget *parent)
+{
+    QDialog dlg(parent);
+    dlg.setObjectName(QStringLiteral("soundAlertsDialog"));
+    dlg.setWindowTitle(tr("Sound alerts"));
+    auto *v = new QVBoxLayout(&dlg);
+    auto *master = new QCheckBox(tr("Turn on sound alerts"));
+    master->setObjectName(QStringLiteral("alertsOn"));
+    master->setChecked(m_cfg.on);
+    QFont bold = master->font();
+    bold.setBold(true);
+    master->setFont(bold);
+    v->addWidget(master);
+    auto *intro = new QLabel(tr("Tick what you want to hear, and when. With more than one ticked, the chime comes first, "
+                                "then the voice, then the Morse. Alerts are never sent to the radio, and wait until you "
+                                "stop transmitting (no output power and connection lost do not wait)."));
+    intro->setWordWrap(true);
+    v->addWidget(intro);
+
+    struct RowUi
+    {
+        QCheckBox *chime = nullptr, *voice = nullptr, *morse = nullptr;
+        QList<QCheckBox *> modes;
+        QPushButton *test = nullptr;
+    };
+    RowUi ui[alerts::EventCount];
+    auto *box = new QWidget();
+    auto *g = new QGridLayout(box);
+    g->setContentsMargins(0, 4, 0, 4);
+    g->setHorizontalSpacing(14);
+    g->setColumnStretch(0, 1);
+    int row = 0;
+    const QString heads[] = {tr("Alert"), tr("Chime"), tr("Voice"), tr("Morse")};
+    for (int c = 0; c < 4; ++c)
+    {
+        auto *l = new QLabel(heads[c]);
+        l->setFont(bold);
+        g->addWidget(l, row, c, c == 0 ? Qt::AlignLeft : Qt::AlignHCenter);
+    }
+    ++row;
+    auto *watch = new QLineEdit(m_cfg.watch);
+    watch->setObjectName(QStringLiteral("alertsWatch"));
+    watch->setPlaceholderText(tr("Calls to watch for, for example: W1AW 3Y0J VK9*"));
+    watch->setToolTip(tr("Calls separated by spaces or commas. VK9* means every call that starts with VK9."));
+    for (int i = 0; i < alerts::EventCount; ++i)
+    {
+        const Event e = Event(i);
+        const QString title = titleOf(e);
+        g->addWidget(new QLabel(title), row, 0);
+        const auto tick = [&](int col, bool on, const char *name, const QString &what)
+        {
+            auto *b = new QCheckBox();
+            b->setChecked(on);
+            b->setObjectName(QStringLiteral("alert%1%2").arg(QLatin1String(kEventKeys[i]), QLatin1String(name)));
+            b->setAccessibleName(title + QStringLiteral(": ") + what);
+            g->addWidget(b, row, col, Qt::AlignHCenter);
+            return b;
+        };
+        ui[i].chime = tick(1, m_cfg.rows[i].chime, "Chime", heads[1]);
+        ui[i].voice = tick(2, m_cfg.rows[i].voice, "Voice", heads[2]);
+        if (alerts::hasMorse(e))
+            ui[i].morse = tick(3, m_cfg.rows[i].morse, "Morse", heads[3]);
+        ui[i].test = new QPushButton(tr("Test"));
+        ui[i].test->setObjectName(QStringLiteral("alert%1Test").arg(QLatin1String(kEventKeys[i])));
+        ui[i].test->setAutoDefault(false);
+        g->addWidget(ui[i].test, row, 4);
+        ++row;
+        if (e == alerts::Watched)
+        {
+            auto *w = new QHBoxLayout();
+            w->setContentsMargins(20, 0, 0, 0);
+            w->addWidget(watch);
+            g->addLayout(w, row++, 0, 1, 5);
+        }
+        if (hasModes(e))
+        {
+            auto *m = new QHBoxLayout();
+            m->setContentsMargins(20, 0, 0, 6);
+            m->setSpacing(12);
+            m->addWidget(new QLabel(tr("in")));
+            for (const QString &key : modeKeys())
+            {
+                auto *b = new QCheckBox(key == QLatin1String("FT") ? QStringLiteral("FT8/FT4") : key);
+                b->setObjectName(QStringLiteral("alert%1Mode%2").arg(QLatin1String(kEventKeys[i]), key));
+                b->setProperty("mode", key);
+                if (key == QLatin1String("Olivia"))
+                    b->setToolTip(tr("Olivia and Contestia"));
+                b->setChecked(m_cfg.rows[i].modes.contains(key));
+                m->addWidget(b);
+                ui[i].modes << b;
+            }
+            m->addStretch(1);
+            g->addLayout(m, row++, 0, 1, 5);
+        }
+    }
+    v->addWidget(box);
+    auto *hint = new QLabel();
+    hint->setObjectName(QStringLiteral("alertsHint"));
+    hint->setWordWrap(true);
+    hint->setStyleSheet(QStringLiteral("color: #d08a20;"));
+    v->addWidget(hint);
+    auto *line = new QFrame();
+    line->setFrameShape(QFrame::HLine);
+    v->addWidget(line);
+
+    auto *f = new QFormLayout();
+    auto *voice = new QComboBox();
+    voice->setObjectName(QStringLiteral("alertsVoice"));
+    voice->addItem(tr("Man"), QStringLiteral("man"));
+    voice->addItem(tr("Woman"), QStringLiteral("woman"));
+    voice->setCurrentIndex(voice->findData(m_cfg.voiceName));
+    voice->setToolTip(tr("The voices speak English."));
+    f->addRow(tr("Voice"), voice);
+    auto *style = new QComboBox();
+    style->setObjectName(QStringLiteral("alertsChime"));
+    style->addItem(tr("Marimba"), QStringLiteral("marimba"));
+    style->addItem(tr("Soft bell"), QStringLiteral("soft-bell"));
+    style->addItem(tr("Radio beep"), QStringLiteral("radio-beep"));
+    style->setCurrentIndex(style->findData(m_cfg.chimeStyle));
+    f->addRow(tr("Chime"), style);
+    auto *wpm = new QSpinBox();
+    wpm->setRange(10, 50);
+    wpm->setValue(m_cfg.morseWpm);
+    wpm->setSuffix(tr(" WPM"));
+    wpm->setToolTip(tr("Sends the call that was heard, PIC for a picture, TU for a logged QSO."));
+    f->addRow(tr("Morse"), wpm);
+    auto *vol = new QSlider(Qt::Horizontal);
+    vol->setObjectName(QStringLiteral("alertsVolume"));
+    vol->setRange(0, 100);
+    vol->setValue(m_cfg.volume);
+    auto *volText = new QLabel();
+    volText->setMinimumWidth(volText->fontMetrics().horizontalAdvance(QStringLiteral("100 %")));
+    const auto showVol = [volText](int x) { volText->setText(QStringLiteral("%1 %").arg(x)); };
+    showVol(vol->value());
+    connect(vol, &QSlider::valueChanged, volText, showVol);
+    auto *volRow = new QHBoxLayout();
+    volRow->addWidget(vol, 1);
+    volRow->addWidget(volText);
+    f->addRow(tr("Volume"), volRow);
+    auto *dev = new QComboBox();
+    dev->setObjectName(QStringLiteral("alertsDevice"));
+    dev->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    dev->setMinimumContentsLength(30);
+    dev->addItem(tr("Default sound device"), QString());
+    for (const QString &d : AlertAudio::devices())
+        dev->addItem(d, d);
+    if (!m_cfg.device.isEmpty() && dev->findData(m_cfg.device) < 0)
+        dev->addItem(tr("%1 (not there now)").arg(m_cfg.device), m_cfg.device);
+    dev->setCurrentIndex(dev->findData(m_cfg.device));
+    f->addRow(tr("Play on"), dev);
+    auto *devNote = new QLabel(tr("Choose your speakers or headphones, not the radio's own USB sound device: with VOX or "
+                                  "a USB data mode the radio could transmit what is played there."));
+    devNote->setWordWrap(true);
+    f->addRow(QString(), devNote);
+    auto *bg = new QCheckBox(tr("Only when TCI Digi is not the window in use"));
+    bg->setObjectName(QStringLiteral("alertsBackground"));
+    bg->setChecked(m_cfg.onlyInBackground);
+    f->addRow(QString(), bg);
+    auto *rep = new QSpinBox();
+    rep->setRange(1, 60);
+    rep->setValue(m_cfg.repeatMin);
+    rep->setSuffix(tr(" min"));
+    rep->setToolTip(tr("A station is told again only after it has not been heard for this long."));
+    f->addRow(tr("Same caller again after"), rep);
+    v->addLayout(f);
+
+    const auto collect = [&]()
+    {
+        AlertConfig c;
+        c.on = master->isChecked();
+        for (int i = 0; i < alerts::EventCount; ++i)
+        {
+            c.rows[i].chime = ui[i].chime->isChecked();
+            c.rows[i].voice = ui[i].voice->isChecked();
+            c.rows[i].morse = ui[i].morse && ui[i].morse->isChecked();
+            for (const QCheckBox *b : ui[i].modes)
+                if (b->isChecked())
+                    c.rows[i].modes.insert(b->property("mode").toString());
+        }
+        c.watch = watch->text().trimmed().toUpper();
+        c.voiceName = voice->currentData().toString();
+        c.chimeStyle = style->currentData().toString();
+        c.volume = vol->value();
+        c.morseWpm = wpm->value();
+        c.device = dev->currentData().toString();
+        c.onlyInBackground = bg->isChecked();
+        c.repeatMin = rep->value();
+        return c;
+    };
+    // Says why something ticked would stay silent.
+    const auto refresh = [&]()
+    {
+        const AlertConfig c = collect();
+        QStringList why;
+        bool any = false;
+        for (int i = 0; i < alerts::EventCount; ++i)
+        {
+            ui[i].test->setEnabled(c.rows[i].any());
+            any = any || c.rows[i].any();
+            if (c.rows[i].any() && hasModes(Event(i)) && c.rows[i].modes.isEmpty())
+                why << tr("\"%1\": tick at least one mode.").arg(titleOf(Event(i)));
+        }
+        if (c.rows[alerts::Watched].any() && alerts::watchList(c.watch.toStdString()).empty())
+            why << tr("\"%1\": enter the calls.").arg(titleOf(alerts::Watched));
+        if (c.rows[alerts::Calling].any() && m_myCall.isEmpty())
+            why << tr("\"%1\": enter My call in one of the tabs first.").arg(titleOf(alerts::Calling));
+        if (any && !c.on)
+            why.prepend(tr("Sound alerts are off: tick \"Turn on sound alerts\" at the top."));
+        else if (c.on && !any)
+            why << tr("Nothing is ticked yet, so nothing will be heard.");
+        hint->setText(why.join(QLatin1Char('\n')));
+        hint->setVisible(!why.isEmpty());
+    };
+    for (QCheckBox *b : dlg.findChildren<QCheckBox *>())
+        connect(b, &QCheckBox::toggled, &dlg, refresh);
+    connect(watch, &QLineEdit::textChanged, &dlg, refresh);
+    refresh();
+    auto *result = new QLabel();
+    result->setWordWrap(true);
+    result->hide();
+    v->addWidget(result);
+    AlertAudio testAudio;
+    connect(&testAudio,
+            &AlertAudio::finished,
+            &dlg,
+            [result](const QString &error)
+            {
+                result->setText(tr("Test: %1.").arg(error));
+                result->setVisible(!error.isEmpty());
+            });
+    for (int i = 0; i < alerts::EventCount; ++i)
+        connect(ui[i].test,
+                &QPushButton::clicked,
+                &dlg,
+                [&, i]()
+                {
+                    if (testAudio.busy() || m_silent)
+                        return;
+                    const AlertConfig c = collect();
+                    QString call = QStringLiteral("W1AW");
+                    const auto list = alerts::watchList(c.watch.toStdString());
+                    if (i == alerts::Watched && !list.empty())
+                        call = QString::fromStdString(list.front()).remove(QLatin1Char('*'));
+                    testAudio.play(render(c, Event(i), call, m_myCall), sampleRate, c.device);
+                });
+
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    v->addWidget(bb);
+    dlg.resize(std::max(620, dlg.sizeHint().width()), dlg.sizeHint().height());
+    if (dlg.exec() == QDialog::Accepted)
+        setConfig(collect());
+}

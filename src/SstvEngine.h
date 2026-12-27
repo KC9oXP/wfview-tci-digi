@@ -208,6 +208,9 @@ signals:
     void imageStarted(int mode, bool noVis);
     void imageUpdated(QImage img, int linesDone);
     void imageSaved(QString path, QImage img);
+    // For the sound alerts: a picture began by itself (not Start now), or came in to its end (not Stop).
+    void pictureStarting();
+    void pictureReceived();
     void reportReady(); // lastReport() has a new picture's report
     void redecoded(int mode); // the picture shown was decoded again in this mode
     void tryAllDone(QVector<SstvTryResult> results, double keptSec);
@@ -238,6 +241,7 @@ private:
     bool m_trimOnTx = false;
     int m_txMode = sstv::Martin1;
     bool m_receiving = false;
+    bool m_manualStart = false; // the next imageStarted is Start now's own
     int m_rxMode = -1;
     QImage m_img;
     double m_levelDb = -120.0;

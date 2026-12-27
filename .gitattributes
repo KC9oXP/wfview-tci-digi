@@ -2,3 +2,4 @@
 *.sh text eol=lf
 # WSJT-X sources: kept exactly as taken.
 engine/wsjtx/** -text
+*.wav binary
