@@ -28,6 +28,7 @@ macx: ICON = icons/wfview-tci-digi.icns
 HEADERS += \
     src/UiLanguage.h \
     src/tciprotocol.h \
+    src/TciLink.h \
     src/TciClient.h \
     src/CwDecoder.h \
     src/RttyEngine.h \
@@ -155,6 +156,7 @@ SOURCES += \
     src/UiLanguage.cpp \
     src/main.cpp \
     src/tciprotocol.cpp \
+    src/TciLink.cpp \
     src/TciClient.cpp \
     src/CwDecoder.cpp \
     src/RttyEngine.cpp \

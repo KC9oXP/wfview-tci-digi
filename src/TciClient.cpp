@@ -2,17 +2,12 @@
 
 #include "tciprotocol.h"
 
-#include <QWebSocket>
+#include <QThread>
 #include <algorithm>
 #include <cmath>
 
 namespace
 {
-constexpr int txTimerMs = 20;
-constexpr qint64 chronoStaleMs = 150; // no TX chrono for this long: pace TX audio locally
-constexpr double txLeadSeconds = 0.06; // local pacing keeps this much audio queued at the server
-constexpr size_t maxFramesPerSend = 2048;
-
 std::string toStd(const QString &s)
 {
     return s.toStdString();
@@ -21,49 +16,108 @@ std::string toStd(const QString &s)
 
 TciClient::TciClient(QObject *parent)
     : QObject(parent)
-    , m_ws(std::make_unique<QWebSocket>(QString(), QWebSocketProtocol::VersionLatest))
 {
-    connect(m_ws.get(), &QWebSocket::connected, this, &TciClient::onConnected);
-    connect(m_ws.get(), &QWebSocket::disconnected, this, &TciClient::onDisconnected);
-    connect(m_ws.get(), &QWebSocket::textMessageReceived, this, &TciClient::onText);
-    connect(m_ws.get(), &QWebSocket::binaryMessageReceived, this, &TciClient::onBinary);
-    connect(m_ws.get(),
-            &QWebSocket::errorOccurred,
+    m_thread = new QThread(this);
+    m_thread->setObjectName(QStringLiteral("tciLink"));
+    m_link = new TciLink();
+    m_link->moveToThread(m_thread);
+    connect(m_thread, &QThread::finished, m_link, &QObject::deleteLater);
+    // Queued across the threads; what an earlier connection still had under way is dropped.
+    connect(m_link,
+            &TciLink::opened,
             this,
-            [this](QAbstractSocket::SocketError)
+            [this](int id)
             {
-                if (m_state == State::Connecting)
-                    setState(State::Disconnected, tr("Could not connect: %1").arg(m_ws->errorString()));
+                if (id == m_linkId)
+                    onConnected();
             });
+    connect(m_link,
+            &TciLink::closed,
+            this,
+            [this](int id)
+            {
+                if (id == m_linkId)
+                    onDisconnected();
+            });
+    connect(m_link,
+            &TciLink::text,
+            this,
+            [this](int id, const QString &t)
+            {
+                if (id == m_linkId)
+                    onText(t);
+            });
+    connect(m_link,
+            &TciLink::rxFrame,
+            this,
+            [this](int id, const QByteArray &f)
+            {
+                if (id == m_linkId)
+                    onBinary(f);
+            });
+    connect(m_link,
+            &TciLink::failed,
+            this,
+            [this](int id, const QString &error)
+            {
+                if (id == m_linkId && m_state == State::Connecting)
+                    setState(State::Disconnected, tr("Could not connect: %1").arg(error));
+            });
+    connect(m_link,
+            &TciLink::guiLost,
+            this,
+            [this]()
+            {
+                m_txOn = false;
+                emit logLine(tr("The window did not respond for %1 s: the transmission was stopped.\n")
+                                 .arg(TciLink::kGuiLostMs / 1000));
+            });
+    m_thread->start(QThread::HighPriority);
 
-    m_txTimer.setInterval(txTimerMs);
-    connect(&m_txTimer, &QTimer::timeout, this, &TciClient::onTxTimer);
+    m_aliveTimer.setInterval(500);
+    connect(&m_aliveTimer, &QTimer::timeout, this, [this]() { m_link->guiAlive(); });
+    m_aliveTimer.start();
     m_diagTimer.setInterval(1000);
     connect(&m_diagTimer, &QTimer::timeout, this, &TciClient::onDiagTimer);
 }
 
 TciClient::~TciClient()
 {
-    if (m_txOn && m_ws->state() == QAbstractSocket::ConnectedState)
-        m_ws->sendTextMessage(QStringLiteral("trx:0,false;"));
-    m_ws->disconnect(this);
-    m_ws->abort();
+    m_link->disconnect(this);
+    TciLink *link = m_link;
+    // Waits until PTT is released and the socket is gone; the link never waits for this thread.
+    QMetaObject::invokeMethod(link, [link]() { link->shutdown(); }, Qt::BlockingQueuedConnection);
+    m_thread->quit();
+    m_thread->wait();
+}
+
+void TciClient::setTxRender(TxRender render)
+{
+    TciLink *link = m_link;
+    QMetaObject::invokeMethod(link, [link, render]() { link->setTxRender(render); }, Qt::QueuedConnection);
 }
 
 void TciClient::connectToServer(const QString &host, quint16 port)
 {
     disconnectFromServer();
+    if (m_radioTx)
+    {
+        m_radioTx = false; // the old connection's end is not reported any more
+        emit radioTransmitChanged(false);
+    }
     m_url = QUrl(QStringLiteral("ws://%1:%2").arg(host.trimmed()).arg(port));
+    const int id = ++m_linkId;
     setState(State::Connecting, tr("Connecting to %1 ...").arg(m_url.toString()));
-    m_ws->open(m_url);
+    TciLink *link = m_link;
+    QMetaObject::invokeMethod(link, [link, url = m_url, id]() { link->open(url, id); }, Qt::QueuedConnection);
 }
 
 void TciClient::disconnectFromServer()
 {
     if (m_txOn)
         setTransmit(false);
-    if (m_ws->state() != QAbstractSocket::UnconnectedState)
-        m_ws->close();
+    TciLink *link = m_link;
+    QMetaObject::invokeMethod(link, [link]() { link->close(); }, Qt::QueuedConnection);
     m_diagTimer.stop();
 }
 
@@ -94,7 +148,6 @@ void TciClient::onDisconnected()
 {
     const bool wasTx = m_txOn;
     m_txOn = false;
-    m_txTimer.stop();
     m_diagTimer.stop();
     if (m_radioTx)
     {
@@ -109,8 +162,8 @@ void TciClient::onDisconnected()
 
 void TciClient::sendText(const QString &commands)
 {
-    if (m_ws->state() == QAbstractSocket::ConnectedState)
-        m_ws->sendTextMessage(commands);
+    TciLink *link = m_link;
+    QMetaObject::invokeMethod(link, [link, commands]() { link->sendText(commands); }, Qt::QueuedConnection);
 }
 
 void TciClient::setModulation(const QString &mode)
@@ -295,24 +348,6 @@ void TciClient::onBinary(const QByteArray &frame)
             m_rxPeak = std::max(m_rxPeak, std::fabs(v));
 
         emit rxAudio(QVector<float>(mono.begin(), mono.end()), rate);
-        return;
-    }
-
-    if (h.type == uint32_t(tci::StreamType::TxChrono))
-    {
-        ++m_chronoWin;
-        m_lastChrono.start();
-        if (!m_txOn)
-            return;
-        // length counts all channels.
-        size_t frames = h.length / uint32_t(std::max(1, m_txChannels));
-        if (h.sampleRate > 0)
-            m_txRate = float(h.sampleRate);
-        frames = std::min(frames, maxFramesPerSend);
-        if (frames == 0)
-            frames = maxFramesPerSend;
-        m_txChronoFramesWin += frames;
-        sendTxFrames(frames);
     }
 }
 
@@ -327,47 +362,9 @@ void TciClient::setTransmit(bool on)
     if (on && m_state != State::Ready)
         return;
     m_txOn = on;
-    sendText(QStringLiteral("trx:0,%1;").arg(on ? QStringLiteral("true") : QStringLiteral("false")));
-    if (on)
-    {
-        m_txFrames = 0;
-        m_txClock.start();
-        m_txTimer.start();
-    }
-    else
-    {
-        m_txTimer.stop();
-    }
-}
-
-void TciClient::onTxTimer()
-{
-    if (!m_txOn)
-        return;
-    // Normal case: the server's TX chrono frames pace the audio.
-    if (m_lastChrono.isValid() && m_lastChrono.elapsed() < chronoStaleMs)
-        return;
-    const double target = (m_txClock.elapsed() / 1000.0 + txLeadSeconds) * m_txRate;
-    while (double(m_txFrames) < target)
-    {
-        const size_t n = std::min(maxFramesPerSend, size_t(std::ceil(target - double(m_txFrames))));
-        m_txClockFramesWin += n;
-        sendTxFrames(n);
-    }
-}
-
-void TciClient::sendTxFrames(size_t frames)
-{
-    if (frames == 0 || m_ws->state() != QAbstractSocket::ConnectedState)
-        return;
-    const size_t n = frames * size_t(m_txChannels);
-    m_txBuf.assign(n, 0.0f);
-    if (m_txRender)
-        m_txRender(m_txBuf.data(), frames, m_txChannels, m_txRate);
-    const std::vector<uint8_t> f
-        = tci::makeTxAudioFrame(0, uint32_t(m_txRate), uint32_t(m_txChannels), m_txBuf.data(), n);
-    m_ws->sendBinaryMessage(QByteArray(reinterpret_cast<const char *>(f.data()), int(f.size())));
-    m_txFrames += frames;
+    const QString command = QStringLiteral("trx:0,%1;").arg(on ? QStringLiteral("true") : QStringLiteral("false"));
+    TciLink *link = m_link;
+    QMetaObject::invokeMethod(link, [link, on, command]() { link->setTransmit(on, command); }, Qt::QueuedConnection);
 }
 
 // ---------------------------------------------------------------------------
@@ -377,8 +374,10 @@ void TciClient::sendTxFrames(size_t frames)
 void TciClient::resetStreamStats()
 {
     m_diagClock.start();
-    m_rxFramesWin = m_rxPacketsWin = m_chronoWin = 0;
-    m_txClockFramesWin = m_txChronoFramesWin = 0;
+    m_rxFramesWin = m_rxPacketsWin = 0;
+    m_link->chronoWin = 0;
+    m_link->txClockFramesWin = 0;
+    m_link->txChronoFramesWin = 0;
     m_rxPeak = 0.0f;
 }
 
@@ -411,12 +410,13 @@ void TciClient::onDiagTimer()
         if (m_silentWins >= 3)
             t += tr(" - SILENT (all zeros from the server: restart wfview if this stays)");
     }
-    t += tr("   TX chrono: %1/s").arg(m_chronoWin / sec, 0, 'f', 1);
+    t += tr("   TX chrono: %1/s").arg(double(m_link->chronoWin) / sec, 0, 'f', 1);
     if (m_txOn)
     {
+        const quint64 clockFrames = m_link->txClockFramesWin, chronoFrames = m_link->txChronoFramesWin;
         t += tr("   TX audio: %1 frames/s (%2)")
-                 .arg(qRound64((m_txChronoFramesWin + m_txClockFramesWin) / sec))
-                 .arg(m_txClockFramesWin > m_txChronoFramesWin ? tr("local clock") : tr("server chrono"));
+                 .arg(qRound64(double(chronoFrames + clockFrames) / sec))
+                 .arg(clockFrames > chronoFrames ? tr("local clock") : tr("server chrono"));
     }
     emit diagnostics(t);
     resetStreamStats();

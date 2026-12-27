@@ -113,6 +113,12 @@ jobs:
           make -j4
           cp ../ftx/*.so .
           ./test_ftengine
+      - name: Transmit audio while the window is busy
+        run: |
+          mkdir build-stall && cd build-stall
+          qmake ../tests/test_txstall.pro CONFIG+=release
+          make -j4
+          ./test_txstall
       - name: End-to-end test against the mock wfview TCI server
         env:
           QT_QPA_PLATFORM: offscreen

@@ -624,6 +624,8 @@ type and press Enter; Esc cancels.
 - While transmitting, the top bar shows the output power, ALC and SWR wfview reports.
   Options > *ALC warning...* turns the meter red when ALC stays above a limit you set.
   ALC scales differ between radios, so the limit is kept per radio.
+- The connection and the transmit audio run on their own thread, so a dialog, logging a QSO or a
+  slow disk does not interrupt a transmission. If the window hangs for 15 s, PTT is released.
 - Watchdogs release PTT if the server never asks for TX audio, the radio does not go to
   transmit, or the radio drops out of transmit (e.g. wfview's PTT timeout).
 - **TX output alarm** (Options > *TX output alarm...*, on by default): 2.5 s after the
@@ -989,6 +991,8 @@ g++ -std=c++17 -O2 -Iengine tests/test_ftxclock.cpp -o test_ftxclock
 # average and time shift, then a
 # whole FT4 QSO with Auto Seq, every transmission decoded again (copy ftx/ftx_tx next to it)
 qmake ../tests/test_ftengine.pro && make && ./test_ftengine
+# Transmit audio keeps flowing while the window is frozen; PTT is released if it stays so
+qmake ../tests/test_txstall.pro && make && ./test_txstall
 # cty.dat countries, worked before from ADIF, WSJT-X's highlight list and WSJT-X.ini colours
 g++ -std=c++17 -O2 -Iengine tests/test_workedb4.cpp -o test_workedb4 && ./test_workedb4
 

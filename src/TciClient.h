@@ -7,9 +7,15 @@
 //   server --RX audio frame--> rxAudio(mono, rate)
 //   server --TX chrono frame--> TxRender callback --> TX audio frame --> server
 //
+// The socket and the transmit audio live on their own thread (TciLink), so a busy
+// window does not interrupt a transmission; this class is the GUI thread's side.
+// The TxRender callback runs on that thread.
+//
 // Transmit audio is normally paced by the server's TX chrono frames. If they
 // stop arriving while transmitting (some servers send them only alongside RX
 // audio), a local clock keeps the audio flowing.
+
+#include "TciLink.h"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -18,10 +24,8 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVector>
-#include <functional>
-#include <memory>
 
-class QWebSocket;
+class QThread;
 
 class TciClient : public QObject
 {
@@ -29,7 +33,7 @@ class TciClient : public QObject
 
 public:
     // Fill frames * channels interleaved float samples at sampleRate.
-    using TxRender = std::function<void(float *out, size_t frames, int channels, float sampleRate)>;
+    using TxRender = TciLink::TxRender;
 
     enum class State
     {
@@ -93,10 +97,7 @@ public:
 
     // Transmit: setTransmit(true) sends trx:0,true and starts feeding audio
     // from the render callback; setTransmit(false) stops both.
-    void setTxRender(TxRender render)
-    {
-        m_txRender = std::move(render);
-    }
+    void setTxRender(TxRender render);
     void setTransmit(bool on);
     bool transmitRequested() const
     {
@@ -104,7 +105,7 @@ public:
     }
     quint64 txFramesSent() const
     {
-        return m_txFrames;
+        return m_link->txFrames;
     }
 
 signals:
@@ -128,18 +129,19 @@ private slots:
     void onDisconnected();
     void onText(const QString &message);
     void onBinary(const QByteArray &frame);
-    void onTxTimer();
     void onDiagTimer();
 
 private:
     void setState(State s, const QString &message = QString());
     void handleCommand(const std::string &name, const std::vector<std::string> &args);
-    void sendTxFrames(size_t frames);
     void resetStreamStats();
 
     int m_filterLo = 0;
     int m_filterHi = 0;
-    std::unique_ptr<QWebSocket> m_ws;
+    QThread *m_thread = nullptr;
+    TciLink *m_link = nullptr; // lives on m_thread
+    int m_linkId = 0; // the connection in use
+    QTimer m_aliveTimer;
     State m_state = State::Disconnected;
     QUrl m_url;
 
@@ -160,24 +162,13 @@ private:
     bool m_isWfview = false;
 
     // transmit
-    TxRender m_txRender;
     bool m_txOn = false;
-    int m_txChannels = 2;
-    float m_txRate = 48000.0f;
-    quint64 m_txFrames = 0;
-    QElapsedTimer m_txClock;
-    QElapsedTimer m_lastChrono;
-    QTimer m_txTimer;
-    std::vector<float> m_txBuf;
 
     // stream statistics for diagnostics()
     QTimer m_diagTimer;
     QElapsedTimer m_diagClock;
     quint64 m_rxFramesWin = 0;
     quint64 m_rxPacketsWin = 0;
-    quint64 m_chronoWin = 0;
-    quint64 m_txClockFramesWin = 0;
-    quint64 m_txChronoFramesWin = 0;
     quint32 m_lastRxRate = 0;
     quint32 m_lastHeaderCh = 0;
     int m_lastUsedCh = 0;

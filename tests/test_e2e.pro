@@ -17,6 +17,7 @@ RESOURCES += ../wfview-tci-digi.qrc
 HEADERS += \
     MockTciServer.h \
     ../src/tciprotocol.h \
+    ../src/TciLink.h \
     ../src/TciClient.h \
     ../src/CwDecoder.h \
     ../src/RttyEngine.h \
@@ -108,6 +109,7 @@ SOURCES += \
     test_e2e.cpp \
     MockTciServer.cpp \
     ../src/tciprotocol.cpp \
+    ../src/TciLink.cpp \
     ../src/TciClient.cpp \
     ../src/CwDecoder.cpp \
     ../src/RttyEngine.cpp \
