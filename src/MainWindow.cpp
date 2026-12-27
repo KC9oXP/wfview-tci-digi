@@ -631,6 +631,8 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
                                       .arg(alc, 0, 'f', 1);
                 log(t);
                 statusBar()->showMessage(t, 10000);
+                if (!m_tools->autoLeveling()) // Auto TX level goes through high ALC on purpose
+                    m_alerts->trigger(alerts::HighAlc);
             });
     connect(m_powerWatch,
             &TxPowerWatch::alcChanged,
@@ -649,6 +651,16 @@ MainWindow::MainWindow(QSettings *settings, QWidget *parent)
                 showMeterState();
             });
     connect(m_powerWatch, &TxPowerWatch::swrLevel, this, &MainWindow::onSwrLevel);
+    connect(m_powerWatch,
+            &TxPowerWatch::swrMissing,
+            this,
+            [this]()
+            {
+                const QString t = tr("The SWR limits may not be working: wfview reports SWR 1.0 all the time. It only reads the "
+                                     "SWR while one of its own meters shows it: set Meter 2 or Meter 3 in wfview to SWR.");
+                log(t);
+                statusBar()->showMessage(t, 30000);
+            });
     connect(m_client, &TciClient::logLine, this, &MainWindow::log);
     connect(m_rtty, &RttyEngine::transmitRequested, this, [this](bool on) { onTransmitRequested(m_rtty, on); });
     for (ModemEngine *e : m_txEngines)
@@ -1420,14 +1432,17 @@ void MainWindow::editAlcLimit()
            "The ALC scale differs between radios, so the limit is kept for each radio%1.\n"
            "Highest ALC in the last transmission: %2\n"
            "Tip: Tune or send at a level you know is clean, look at that number, and set the limit a "
-           "little above it.")
+           "little above it.\n\n"
+           "wfview only reads the ALC while one of its own meters shows it: set Meter 2 or Meter 3 in wfview to ALC.")
             .arg(dev.isEmpty() ? QString() : tr(" (now: %1)").arg(dev))
             .arg(m_powerWatch->lastPeakAlc(), 0, 'f', 1),
         m_powerWatch->alcLimit(),
         0.0,
         100000.0,
         1,
-        &ok);
+        &ok,
+        Qt::WindowFlags(),
+        0.1); // the arrows and the wheel go by 0.1
     if (!ok)
         return;
     m_powerWatch->setAlcLimit(v);
@@ -1714,6 +1729,13 @@ void MainWindow::editSwrLimits()
                                           : tr("No SWR reading yet (wfview sends it while transmitting)."));
     lastLbl->setWordWrap(true);
     v->addWidget(lastLbl);
+    auto *meter = new QLabel(tr("<b>In wfview, set Meter 2 or Meter 3 to SWR.</b> wfview only reads the SWR from the radio while one "
+                                "of its own meters shows it; otherwise it reports 1.0 all the time and these limits cannot work."));
+    meter->setObjectName(QStringLiteral("swrMeterNote"));
+    meter->setWordWrap(true);
+    if (m_powerWatch->swrNotRead())
+        meter->setStyleSheet(QStringLiteral("color: #e0a030;"));
+    v->addWidget(meter);
     auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);

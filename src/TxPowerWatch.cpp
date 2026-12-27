@@ -36,6 +36,7 @@ void TxPowerWatch::setRadioTransmitting(bool on)
         m_warned = false;
         m_powerSeen = false;
         m_alcRun = 0;
+        m_alcSince.invalidate();
         m_alcWarned = false;
         m_peakAlc = 0.0;
         if (m_ours)
@@ -80,11 +81,30 @@ void TxPowerWatch::onSensors(double alc, double power, double swr)
         emit powerSeen();
     }
     m_peakAlc = std::max(m_peakAlc, alc);
+    if (swr > 1.0)
+    {
+        m_swrAlive = true;
+        m_swrMissing = false;
+    }
     // Without power there is no SWR to measure.
     setSwr(power > 0.0 && swr >= 1.0 ? swr : 0.0);
     const bool high = m_alcLimit > 0.0 && alc > m_alcLimit;
+    m_alc = alc;
     m_alcRun = high ? m_alcRun + 1 : 0;
-    const bool show = m_alcRun >= 2;
+    if (!high)
+        m_alcSince.invalidate();
+    else if (!m_alcSince.isValid())
+        m_alcSince.start();
+    showAlc();
+    emit readout(tr("Po %1  ALC %2  SWR %3")
+                     .arg(power, 0, 'f', 1)
+                     .arg(alc, 0, 'f', 1)
+                     .arg(m_swrMissing ? QStringLiteral("?") : QString::number(swr, 'f', 1)));
+}
+
+void TxPowerWatch::showAlc()
+{
+    const bool show = m_alcRun >= 2 || (m_alcSince.isValid() && m_alcSince.elapsed() >= kAlcHoldMs);
     if (show != m_alcHigh)
     {
         m_alcHigh = show;
@@ -93,9 +113,8 @@ void TxPowerWatch::onSensors(double alc, double power, double swr)
     if (show && !m_alcWarned && (m_ours || m_requested))
     {
         m_alcWarned = true;
-        emit alcHigh(alc);
+        emit alcHigh(m_alc);
     }
-    emit readout(tr("Po %1  ALC %2  SWR %3").arg(power, 0, 'f', 1).arg(alc, 0, 'f', 1).arg(swr, 0, 'f', 1));
 }
 
 void TxPowerWatch::setSwr(double swr)
@@ -130,8 +149,15 @@ void TxPowerWatch::checkSwr()
     if (!m_radioTx)
         return;
     showSwr();
+    showAlc();
     if (!m_ours && !m_requested)
         return;
+    if (!m_swrAlive && !m_swrMissing && m_maxPower >= 1.0 && m_since.elapsed() >= 3000
+        && (m_swrCaution > 0.0 || m_swrHighLimit > 0.0))
+    {
+        m_swrMissing = true;
+        emit swrMissing();
+    }
     // The peak leaves out the first moment, when a reading of the last transmission may still stand.
     if (m_since.elapsed() >= kSwrHoldMs)
         m_peakSwr = std::max(m_peakSwr, m_swr);

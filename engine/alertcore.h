@@ -30,6 +30,7 @@ enum Event
     LinkLost, // connection to wfview lost
     CautionSwr, // SWR level 1
     HighSwr, // SWR level 2
+    HighAlc, // above the ALC warning
     EventCount
 };
 
@@ -40,7 +41,7 @@ inline bool hasMorse(Event e)
 // Goes ahead of what is waiting.
 inline bool urgent(Event e)
 {
-    return e == NoPower || e == LinkLost || e == CautionSwr || e == HighSwr;
+    return e == NoPower || e == LinkLost || e == CautionSwr || e == HighSwr || e == HighAlc;
 }
 // Told after a transmission of ours. A call is not: an FT8 decode often comes just as the answer
 // to it starts going out, and would be told a period late.
@@ -315,6 +316,8 @@ inline std::vector<std::string> clips(Event e, const std::string &call, bool spe
         return {"caution_swr"};
     case HighSwr:
         return {"high_swr"};
+    case HighAlc:
+        return {"high_alc"};
     case EventCount:
         break;
     }
@@ -336,6 +339,7 @@ inline std::string chime(Event e)
     case Logged:
         return "qso_logged";
     case CautionSwr:
+    case HighAlc:
         return "caution";
     default:
         return "warning";

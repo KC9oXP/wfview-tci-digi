@@ -50,6 +50,7 @@ struct AlertConfig
     bool onlyInBackground = false;
     int repeatMin = 5;
     bool airbusSwr = false; // SWR caution and high SWR: the voice is an Airbus style callout
+    bool airbusAlc = false; // the same for high ALC
     bool ftFirstOnly = false; // FT8 / FT4: not every message to you, only the first of each station
 
     void load(QSettings *s);

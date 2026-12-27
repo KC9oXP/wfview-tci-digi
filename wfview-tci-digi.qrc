@@ -13,6 +13,7 @@
         <file alias="sounds/chime-marimba/caution.wav">resources/sounds/chime-marimba/caution.wav</file>
         <file alias="sounds/chime-soft-bell/caution.wav">resources/sounds/chime-soft-bell/caution.wav</file>
         <file alias="sounds/chime-radio-beep/caution.wav">resources/sounds/chime-radio-beep/caution.wav</file>
+        <file alias="sounds/airbus/high_alc.wav">resources/sounds/airbus/high_alc.wav</file>
         <file alias="sounds/airbus/high_swr.wav">resources/sounds/airbus/high_swr.wav</file>
         <file alias="sounds/chime-marimba/calling_you.wav">resources/sounds/chime-marimba/calling_you.wav</file>
         <file alias="sounds/chime-marimba/picture_received.wav">resources/sounds/chime-marimba/picture_received.wav</file>
@@ -48,6 +49,7 @@
         <file alias="sounds/man/calling_you.wav">resources/sounds/man/calling_you.wav</file>
         <file alias="sounds/man/watched_call_heard.wav">resources/sounds/man/watched_call_heard.wav</file>
         <file alias="sounds/man/high_swr.wav">resources/sounds/man/high_swr.wav</file>
+        <file alias="sounds/man/high_alc.wav">resources/sounds/man/high_alc.wav</file>
         <file alias="sounds/man/connection_lost.wav">resources/sounds/man/connection_lost.wav</file>
         <file alias="sounds/man/d.wav">resources/sounds/man/d.wav</file>
         <file alias="sounds/man/e.wav">resources/sounds/man/e.wav</file>
@@ -98,6 +100,7 @@
         <file alias="sounds/woman/calling_you.wav">resources/sounds/woman/calling_you.wav</file>
         <file alias="sounds/woman/watched_call_heard.wav">resources/sounds/woman/watched_call_heard.wav</file>
         <file alias="sounds/woman/high_swr.wav">resources/sounds/woman/high_swr.wav</file>
+        <file alias="sounds/woman/high_alc.wav">resources/sounds/woman/high_alc.wav</file>
         <file alias="sounds/woman/connection_lost.wav">resources/sounds/woman/connection_lost.wav</file>
         <file alias="sounds/woman/d.wav">resources/sounds/woman/d.wav</file>
         <file alias="sounds/woman/e.wav">resources/sounds/woman/e.wav</file>

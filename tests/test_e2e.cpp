@@ -355,6 +355,40 @@ static void runSession(bool stopRxWhileTx)
         pskOver(QStringLiteral("swr limits off test\n"));
         CHECK(swr.isEmpty() && std::abs(watch.lastPeakSwr() - 2.6) < 0.01);
         watch.setSwrLimits(2.0, 3.0);
+        // ALC: a steady reading that is sent only once still counts
+        {
+            int alcHigh = 0;
+            const double limit = watch.alcLimit();
+            const auto onAlc = QObject::connect(&watch, &TxPowerWatch::alcHigh, [&alcHigh](double) { ++alcHigh; });
+            server.swr = 1.1;
+            server.alcOnChangeOnly = true; // the mock's ALC stands at 1.5
+            watch.setAlcLimit(1.6);
+            pskOver(QStringLiteral("alc below the limit test\n"));
+            CHECK(alcHigh == 0);
+            watch.setAlcLimit(1.4);
+            server.swr = 1.2; // so that one new reading goes out
+            pskOver(QStringLiteral("alc above the limit test\n"));
+            CHECK(alcHigh == 1);
+            watch.setAlcLimit(limit);
+            server.alcOnChangeOnly = false;
+            server.swr = 2.6;
+            QObject::disconnect(onAlc);
+        }
+        // wfview without an SWR meter showing: 1.0 for ever, told once
+        int missing = 0;
+        const auto onMissing = QObject::connect(&watch, &TxPowerWatch::swrMissing, [&missing]() { ++missing; });
+        const auto longOver = [&]() { pskOver(QStringLiteral("a text long enough to be on the air for more than three seconds\n")); };
+        longOver();
+        CHECK(missing == 0 && !watch.swrNotRead()); // 2.6 was seen before
+        watch.resetSensorsSeen();
+        server.swr = 1.0;
+        longOver();
+        longOver();
+        CHECK(missing == 1 && watch.swrNotRead());
+        server.swr = 1.3; // the meter was turned on
+        longOver();
+        CHECK(missing == 1 && !watch.swrNotRead());
+        QObject::disconnect(onMissing);
         for (const bool onChange : {false, true}) // also a server that sends one reading and then nothing
         {
             swr.clear();
@@ -3319,6 +3353,7 @@ static void runSoundAlerts()
     auto *sstv = w.findChild<SstvEngine *>();
     auto *qso = w.findChild<QsoLogDock *>();
     CHECK(al && cw && rtty && ft && sstv && qso);
+    w.findChild<TxPowerWatch *>()->setAlcLimit(0.0); // the mock's ALC of 1.5 is not what this is about
     if (!al || !cw || !rtty || !ft || !sstv || !qso)
         return;
     for (QPushButton *b : w.findChildren<QPushButton *>())
@@ -3381,7 +3416,7 @@ static void runSoundAlerts()
                            box("alertCallingVoice")->click();
                            CHECK(test->isEnabled() && hint->text().contains(QStringLiteral("off"))
                                  && hint->text().contains(QStringLiteral("mode")));
-                           box("alertsOn")->click();
+                           dlg->findChild<QPushButton *>(QStringLiteral("alertsOn"))->click();
                            box("alertCallingModeFT")->click();
                            CHECK(hint->isHidden());
                            box("alertCallingChime")->click();
@@ -3528,6 +3563,33 @@ static void runSoundAlerts()
     const QByteArray cwPcm = SoundAlerts::render(m, alerts::Calling, QStringLiteral("PARIS"), QString());
     CHECK(std::abs(cwPcm.size() / perSec - 0.25 - 46 * 1.2 / 25) < 0.15); // PARIS: 43 dits + the last letter space
 
+    // High ALC through the window.
+    {
+        auto *watch = w.findChild<TxPowerWatch *>();
+        const double limit = watch->alcLimit();
+        got.clear();
+        watch->setAlcLimit(1.4);
+        psk->send(QStringLiteral("alc test alc test alc test\n"));
+        CHECK(waitFor([&] { return got.contains(QStringLiteral("10:")); }, 6000));
+        CHECK(waitFor([&] { return !client->radioTransmitting(); }, 20000));
+        CHECK(got.count(QStringLiteral("10:")) == 1);
+        watch->setAlcLimit(limit);
+        QTimer::singleShot(300,
+                           &w,
+                           [&]()
+                           {
+                               auto *d = QApplication::activeModalWidget();
+                               auto *n = d ? d->findChild<QDoubleSpinBox *>() : nullptr;
+                               CHECK(n && std::abs(n->singleStep() - 0.1) < 1e-9);
+                               if (auto *dd = qobject_cast<QDialog *>(d))
+                                   dd->reject();
+                           });
+        for (QAction *a : w.findChildren<QAction *>())
+            if (a->text() == QStringLiteral("ALC warning..."))
+                a->trigger();
+        watch->setAlcLimit(0.0);
+    }
+
     // High SWR through the window: warned while it goes on; the stop limit ends it and turns Enable Tx off.
     {
         auto *watch = w.findChild<TxPowerWatch *>();
@@ -3594,6 +3656,39 @@ static void runSoundAlerts()
         CHECK(got.last() == QStringLiteral("9:"));
     }
 
+    // Alerts ticked but the switch at the top off: OK asks, and Yes turns them on.
+    {
+        const AlertConfig keep = al->config();
+        AlertConfig off = keep;
+        off.on = false;
+        al->setConfig(off);
+        QTimer::singleShot(300,
+                           &w,
+                           [&]()
+                           {
+                               auto *d = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                               auto *sw = d ? d->findChild<QPushButton *>(QStringLiteral("alertsOn")) : nullptr;
+                               CHECK(sw && !sw->isChecked() && sw->text().contains(QStringLiteral("OFF")));
+                               if (!sw)
+                                   return;
+                               if (g_alertShots.size())
+                                   d->grab().save(QDir(g_alertShots).filePath(QStringLiteral("alerts-off.png")));
+                               QTimer::singleShot(300,
+                                                  &w,
+                                                  [&]()
+                                                  {
+                                                      auto *mb = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                                                      CHECK(mb && mb->button(QMessageBox::Yes));
+                                                      if (mb)
+                                                          mb->button(QMessageBox::Yes)->click();
+                                                  });
+                               d->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+                           });
+        al->editSettings(&w);
+        CHECK(al->config().on);
+        al->setConfig(keep);
+    }
+
     // Own sounds: a file per alert, an own voice folder; what cannot be used falls back to the built-in one.
     {
         const QDir own(tmp.filePath(QStringLiteral("t\u00f6ne")));
@@ -3612,21 +3707,22 @@ static void runSoundAlerts()
         const double pad = 0.25;
         // the Airbus style callout: only when ticked, whichever voice, and an own file goes before it
         for (const auto &[voice, level] : {std::pair("man", alerts::CautionSwr), std::pair("man", alerts::HighSwr),
-                                           std::pair("woman", alerts::CautionSwr), std::pair("woman", alerts::HighSwr)})
+                                           std::pair("woman", alerts::CautionSwr), std::pair("woman", alerts::HighSwr),
+                                           std::pair("man", alerts::HighAlc), std::pair("woman", alerts::HighAlc)})
         {
             AlertConfig a;
             a.voiceName = QLatin1String(voice);
             a.rows[level].voice = true;
             const double plain = SoundAlerts::render(a, level, QString(), QString()).size() / perSec - pad;
-            a.airbusSwr = true;
+            (level == alerts::HighAlc ? a.airbusAlc : a.airbusSwr) = true;
             const double airbus = SoundAlerts::render(a, level, QString(), QString()).size() / perSec - pad;
             std::printf("  SWR event %d, %s: %.2f s, Airbus style %.2f s\n", int(level), voice, plain, airbus);
-            CHECK(plain > 1.0 && plain < 2.5 && std::abs(airbus - (level == alerts::HighSwr ? 5.58 : 4.81)) < 0.05);
+            CHECK(plain > 1.0 && plain < 2.5 && std::abs(airbus - (level == alerts::HighSwr ? 5.58 : level == alerts::CautionSwr ? 4.81 : 3.08)) < 0.05);
             QSettings sa(tmp.filePath(QStringLiteral("airbus.ini")), QSettings::IniFormat);
             a.save(&sa);
             AlertConfig a2;
             a2.load(&sa);
-            CHECK(a2.airbusSwr);
+            CHECK(a2.airbusSwr == a.airbusSwr && a2.airbusAlc == a.airbusAlc);
         }
         const auto secs = [&](const QByteArray &b) { return b.size() / perSec - pad; };
         AlertConfig o;
@@ -3661,7 +3757,7 @@ static void runSoundAlerts()
         QDir().mkpath(set.path());
         const int written = SoundAlerts::exportVoice(QStringLiteral("man"), set.path());
         std::printf("  voice set: %d files\n", written);
-        CHECK(written == 51 && SoundAlerts::exportVoice(QStringLiteral("man"), set.path()) == 0);
+        CHECK(written == 52 && SoundAlerts::exportVoice(QStringLiteral("man"), set.path()) == 0);
         o.voiceFolder = set.path();
         CHECK(std::abs(secs(SoundAlerts::render(o, alerts::Calling, QStringLiteral("K1A"), QString())) - before) < 0.01);
         CHECK(QFile::remove(set.filePath(QStringLiteral("k.wav"))) && QFile::remove(set.filePath(QStringLiteral("a.wav"))));

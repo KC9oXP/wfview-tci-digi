@@ -64,6 +64,8 @@ public:
     void resetSensorsSeen()
     {
         m_sensorsSeen = false;
+        m_swrAlive = false;
+        m_swrMissing = false;
     }
     int reports() const
     {
@@ -87,14 +89,22 @@ public:
         m_swrCaution = caution;
         m_swrHighLimit = high;
     }
+    // wfview only reads the SWR from the radio while one of its own meters shows it, and sends 1.0
+    // otherwise. True once a transmission with power had nothing but 1.0 from the start.
+    bool swrNotRead() const
+    {
+        return m_swrMissing;
+    }
     // Highest SWR of the last (or current) transmission of ours that lasted that long; 0 = none yet.
     double lastPeakSwr() const
     {
         return m_peakSwr;
     }
 
-    // ALC above this (as the server reports it) for two reports in a row
-    // counts as too hot; 0 = no warning.
+    // ALC above this (as the server reports it) for two reports in a row, or
+    // for kAlcHoldMs (a steady reading is sent only once), counts as too hot;
+    // 0 = no warning.
+    static constexpr int kAlcHoldMs = 500;
     double alcLimit() const
     {
         return m_alcLimit;
@@ -123,6 +133,7 @@ signals:
     void alcHigh(double alc); // once per transmission of ours
     void alcChanged(bool high); // for colouring the meter
     void swrLevel(double swr, int level); // 1 or 2, each once per transmission of ours; 2 alone if it jumps there
+    void swrMissing(); // see swrNotRead(); once per connection
     void swrChanged(int level); // 0, 1 or 2, for colouring the meter
 
 private:
@@ -130,6 +141,7 @@ private:
     void checkSwr();
     void setSwr(double swr);
     void showSwr();
+    void showAlc();
 
     bool m_requested = false; // this program is asking for TX now
     bool m_ours = false; // the current transmission is this program's
@@ -146,6 +158,8 @@ private:
     double m_lastMaxPower = 0.0;
     double m_alcLimit = 1.0;
     int m_alcRun = 0;
+    double m_alc = 0.0;
+    QElapsedTimer m_alcSince; // above the limit since
     bool m_alcWarned = false;
     bool m_alcHigh = false;
     double m_peakAlc = 0.0;
@@ -155,6 +169,8 @@ private:
     double m_peakSwr = 0.0;
     QElapsedTimer m_cautionSince, m_highSince; // above the limit since
     QTimer m_swrTimer;
+    bool m_swrAlive = false; // something other than 1.0 has come
+    bool m_swrMissing = false;
     int m_swrTold = 0; // highest level told in this transmission
     int m_swrShown = 0; // level the meter shows
 };

@@ -626,6 +626,7 @@ type and press Enter; Esc cancels.
   after this long keyed, whatever the mode.
 - While transmitting, the top bar shows the output power, ALC and SWR wfview reports.
   Options > *ALC warning...* turns the meter red when ALC stays above a limit you set.
+  wfview only reads the ALC while its Meter 2 or Meter 3 shows it.
   ALC scales differ between radios, so the limit is kept per radio.
 - The connection and the transmit audio run on their own thread, so a dialog, logging a QSO or a
   slow disk does not interrupt a transmission. If the window hangs for 15 s, PTT is released.
@@ -634,7 +635,7 @@ type and press Enter; Esc cancels.
 - **Sound alerts** (Options > *Sound alerts...*, everything off until ticked): for each alert tick a
   chime, a voice and / or Morse (played in that order): someone is calling you, a call you are watching
   for, SSTV picture starting / received, QSO logged, FT8/FT4 transmit stopped by the watchdog, no output
-  power (needs the TX output alarm), SWR caution and high SWR (*Airbus style callouts* is a tick of its own), connection to wfview lost. The two call alerts also need the modes
+  power (needs the TX output alarm), SWR caution and high SWR and high ALC (above the *ALC warning...* limit), both with *Airbus style callouts* as a tick of its own, connection to wfview lost. The two call alerts also need the modes
   ticked they are wanted in. The voice (a man or a woman, in English) says "Calling you", or with *Voice says
   the callsign in phonetics* ticked "Whiskey one Alpha Whiskey is calling you". *My own sounds...*
   takes your own WAV files (30 s at most) for any chime or voice, and a folder with your own voice for the
@@ -651,6 +652,8 @@ type and press Enter; Esc cancels.
   stayed above the limit for about half a second. Level 1, caution (2.0): the top bar's meter turns amber.
   Level 2, high SWR (3.0): red, and *Stop transmitting at level 2* (off until ticked) ends the
   transmission and turns off FT8/FT4 Enable Tx and the WSPR beacon. Each level has its own sound alert.
+  **In wfview, set Meter 2 or Meter 3 to SWR:** wfview only reads the SWR from the radio while one of its
+  meters shows it, and reports 1.0 otherwise (the top bar then shows "SWR ?").
   It does not replace the radio's own SWR protection.
 - **TX output alarm** (Options > *TX output alarm...*, on by default): 2.5 s after the
   radio keys for this program, if the highest output wfview reports is below the alarm
