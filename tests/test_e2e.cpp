@@ -3420,13 +3420,18 @@ static void runSoundAlerts()
                            box("alertCallingModeFT")->click();
                            CHECK(hint->isHidden());
                            box("alertCallingChime")->click();
-                           CHECK(!box("alertsAirbusSwr")->isEnabled() && !box("alertsAirbusSwr")->isChecked());
+                           // SWR and ALC rows: a style each, whatever the others have
+                           const auto style = [dlg](const char *n) { return dlg->findChild<QComboBox *>(QLatin1String(n)); };
+                           for (const char *n : {"alertCautionSwrStyle", "alertHighSwrStyle", "alertHighAlcStyle"})
+                               CHECK(style(n) && !style(n)->isEnabled() && style(n)->currentIndex() == 0);
+                           box("alertCautionSwrVoice")->click();
                            box("alertHighSwrVoice")->click();
-                           box("alertsAirbusSwr")->click();
-                           CHECK(box("alertsAirbusSwr")->isEnabled() && box("alertsAirbusSwr")->isChecked());
+                           CHECK(style("alertHighSwrStyle")->isEnabled() && !style("alertHighAlcStyle")->isEnabled());
+                           style("alertCautionSwrStyle")->setCurrentIndex(2);
+                           style("alertHighSwrStyle")->setCurrentIndex(1);
                            if (g_alertShots.size())
-                               dlg->grab().save(QDir(g_alertShots).filePath(QStringLiteral("alerts-airbus.png")));
-                           box("alertsAirbusSwr")->click();
+                               dlg->grab().save(QDir(g_alertShots).filePath(QStringLiteral("alerts-styles.png")));
+                           box("alertCautionSwrVoice")->click();
                            box("alertHighSwrVoice")->click();
                            CHECK(box("alertCallingSpell")->isEnabled() && !box("alertWatchedSpell")->isEnabled());
                            CHECK(!dlg->findChild<QCheckBox *>(QStringLiteral("alertNoPowerMorse")));
@@ -3440,6 +3445,9 @@ static void runSoundAlerts()
     CHECK(settings.value(QStringLiteral("Alerts/On")).toBool()
           && settings.value(QStringLiteral("Alerts/Calling/Voice")).toBool()
           && settings.value(QStringLiteral("Alerts/Calling/Modes")).toStringList() == QStringList{QStringLiteral("FT")});
+    CHECK(al->config().rows[alerts::CautionSwr].style == QStringLiteral("boeing")
+          && al->config().rows[alerts::HighSwr].style == QStringLiteral("airbus")
+          && al->config().rows[alerts::HighAlc].style.isEmpty()); // mixed
     everything();
     std::printf("  heard: %s\n", qPrintable(got.join(QLatin1Char(' '))));
     CHECK(got == QStringList{QStringLiteral("0:WL7OU")}); // only calling, only FT8
@@ -3705,24 +3713,41 @@ static void runSoundAlerts()
             return own.filePath(name);
         };
         const double pad = 0.25;
-        // the Airbus style callout: only when ticked, whichever voice, and an own file goes before it
-        for (const auto &[voice, level] : {std::pair("man", alerts::CautionSwr), std::pair("man", alerts::HighSwr),
-                                           std::pair("woman", alerts::CautionSwr), std::pair("woman", alerts::HighSwr),
-                                           std::pair("man", alerts::HighAlc), std::pair("woman", alerts::HighAlc)})
+        // cockpit styles: a clip for each of the three rows, the same whichever voice is chosen
+        struct Style
         {
+            alerts::Event e;
+            const char *name;
+            double sec;
+        };
+        const Style styles[] = {{alerts::CautionSwr, "airbus", 4.79}, {alerts::HighSwr, "airbus", 5.56},
+                                {alerts::HighAlc, "airbus", 3.06},    {alerts::CautionSwr, "boeing", 3.13},
+                                {alerts::HighSwr, "boeing", 2.88},    {alerts::HighAlc, "boeing", 2.81}};
+        for (const Style &st : styles)
+            for (const char *voice : {"man", "woman"})
+            {
+                AlertConfig a;
+                a.voiceName = QLatin1String(voice);
+                a.rows[st.e].voice = true;
+                const double plain = SoundAlerts::render(a, st.e, QString(), QString()).size() / perSec - pad;
+                a.rows[st.e].style = QLatin1String(st.name);
+                const double styled = SoundAlerts::render(a, st.e, QString(), QString()).size() / perSec - pad;
+                std::printf("  event %d %s, %s: %.2f s, normal voice %.2f s\n", int(st.e), st.name, voice, styled, plain);
+                CHECK(plain > 1.0 && plain < 2.5 && std::abs(styled - st.sec) < 0.05);
+                QSettings sa(tmp.filePath(QStringLiteral("style.ini")), QSettings::IniFormat);
+                a.save(&sa);
+                AlertConfig a2;
+                a2.load(&sa);
+                CHECK(a2.rows[st.e].style == a.rows[st.e].style);
+            }
+        {
+            // the Airbus ticks of the earlier test builds
+            QSettings so(tmp.filePath(QStringLiteral("old.ini")), QSettings::IniFormat);
+            so.setValue(QStringLiteral("Alerts/AirbusSwr"), true);
             AlertConfig a;
-            a.voiceName = QLatin1String(voice);
-            a.rows[level].voice = true;
-            const double plain = SoundAlerts::render(a, level, QString(), QString()).size() / perSec - pad;
-            (level == alerts::HighAlc ? a.airbusAlc : a.airbusSwr) = true;
-            const double airbus = SoundAlerts::render(a, level, QString(), QString()).size() / perSec - pad;
-            std::printf("  SWR event %d, %s: %.2f s, Airbus style %.2f s\n", int(level), voice, plain, airbus);
-            CHECK(plain > 1.0 && plain < 2.5 && std::abs(airbus - (level == alerts::HighSwr ? 5.58 : level == alerts::CautionSwr ? 4.81 : 3.08)) < 0.05);
-            QSettings sa(tmp.filePath(QStringLiteral("airbus.ini")), QSettings::IniFormat);
-            a.save(&sa);
-            AlertConfig a2;
-            a2.load(&sa);
-            CHECK(a2.airbusSwr == a.airbusSwr && a2.airbusAlc == a.airbusAlc);
+            a.load(&so);
+            CHECK(a.rows[alerts::CautionSwr].style == QStringLiteral("airbus")
+                  && a.rows[alerts::HighSwr].style == QStringLiteral("airbus") && a.rows[alerts::HighAlc].style.isEmpty());
         }
         const auto secs = [&](const QByteArray &b) { return b.size() / perSec - pad; };
         AlertConfig o;

@@ -130,6 +130,12 @@ QString titleOf(Event e)
     return QString();
 }
 
+// Rows with cockpit style callouts to choose from.
+bool hasStyles(Event e)
+{
+    return e == alerts::CautionSwr || e == alerts::HighSwr || e == alerts::HighAlc;
+}
+
 bool hasModes(Event e)
 {
     return e == alerts::Calling || e == alerts::Watched;
@@ -156,13 +162,20 @@ void AlertConfig::load(QSettings *s)
     device = s->value(QStringLiteral("Device")).toString();
     voiceFolder = s->value(QStringLiteral("VoiceFolder")).toString();
     onlyInBackground = s->value(QStringLiteral("OnlyInBackground"), false).toBool();
-    airbusSwr = s->value(QStringLiteral("AirbusSwr"), false).toBool();
-    airbusAlc = s->value(QStringLiteral("AirbusAlc"), false).toBool();
     ftFirstOnly = s->value(QStringLiteral("FtFirstOnly"), false).toBool();
     repeatMin = std::clamp(s->value(QStringLiteral("RepeatMin"), d.repeatMin).toInt(), 1, 60);
+    // The first 1.0.3 test builds had one Airbus tick for both SWR levels and one for the ALC.
+    const bool oldSwr = s->value(QStringLiteral("AirbusSwr"), false).toBool();
+    const bool oldAlc = s->value(QStringLiteral("AirbusAlc"), false).toBool();
     for (int e = 0; e < alerts::EventCount; ++e)
     {
         s->beginGroup(QLatin1String(kEventKeys[e]));
+        if (hasStyles(Event(e)))
+        {
+            const bool old = e == alerts::HighAlc ? oldAlc : oldSwr;
+            const QString st = s->value(QStringLiteral("Style"), old ? QStringLiteral("airbus") : QString()).toString();
+            rows[e].style = st == QLatin1String("airbus") || st == QLatin1String("boeing") ? st : QString();
+        }
         chimeFile[e] = s->value(QStringLiteral("ChimeFile")).toString();
         voiceFile[e] = s->value(QStringLiteral("VoiceFile")).toString();
         rows[e].chime = s->value(QStringLiteral("Chime"), false).toBool();
@@ -190,8 +203,6 @@ void AlertConfig::save(QSettings *s) const
     s->setValue(QStringLiteral("OnlyInBackground"), onlyInBackground);
     s->setValue(QStringLiteral("RepeatMin"), repeatMin);
     s->setValue(QStringLiteral("FtFirstOnly"), ftFirstOnly);
-    s->setValue(QStringLiteral("AirbusSwr"), airbusSwr);
-    s->setValue(QStringLiteral("AirbusAlc"), airbusAlc);
     for (int e = 0; e < alerts::EventCount; ++e)
     {
         s->beginGroup(QLatin1String(kEventKeys[e]));
@@ -201,6 +212,8 @@ void AlertConfig::save(QSettings *s) const
         s->setValue(QStringLiteral("Voice"), rows[e].voice);
         if (alerts::hasMorse(Event(e)))
             s->setValue(QStringLiteral("Morse"), rows[e].morse);
+        if (hasStyles(Event(e)))
+            s->setValue(QStringLiteral("Style"), rows[e].style);
         if (hasModes(Event(e)))
         {
             QStringList m(rows[e].modes.begin(), rows[e].modes.end());
@@ -457,9 +470,8 @@ QByteArray SoundAlerts::render(
             pcm += silence(0.05);
         // The alert's own file; the callsign in phonetics is put together from single clips instead.
         QByteArray whole = hasModes(e) && r.spell ? QByteArray() : own(c.voiceFile[e]);
-        if (whole.isEmpty()
-            && ((c.airbusSwr && (e == alerts::CautionSwr || e == alerts::HighSwr)) || (c.airbusAlc && e == alerts::HighAlc)))
-            whole = clip(QStringLiteral("airbus/") + QString::fromStdString(alerts::clips(e, std::string(), false).front()));
+        if (whole.isEmpty() && !r.style.isEmpty())
+            whole = clip(r.style + QLatin1Char('/') + QString::fromStdString(alerts::clips(e, std::string(), false).front()));
         if (!whole.isEmpty())
             pcm += whole;
         else
@@ -545,6 +557,7 @@ void SoundAlerts::editSettings(QWidget *parent)
         QCheckBox *chime = nullptr, *voice = nullptr, *morse = nullptr;
         QList<QCheckBox *> modes;
         QCheckBox *spell = nullptr;
+        QComboBox *style = nullptr;
         QPushButton *test = nullptr;
     };
     RowUi ui[alerts::EventCount];
@@ -571,20 +584,27 @@ void SoundAlerts::editSettings(QWidget *parent)
     firstOnly->setToolTip(tr("Not ticked: every message with your call in it, whoever sent it and whatever it says "
                              "(grid, report, RR73, 73, free text)."));
     firstOnly->setChecked(m_cfg.ftFirstOnly);
-    auto *airbus = new QCheckBox(tr("Airbus style callouts for both SWR levels"));
-    airbus->setObjectName(QStringLiteral("alertsAirbusSwr"));
-    airbus->setToolTip(tr("The voice sounds like an Airbus cockpit callout instead of saying \"Caution. SWR\" and "
-                          "\"Warning. High SWR\"."));
-    airbus->setChecked(m_cfg.airbusSwr);
-    auto *airbusAlc = new QCheckBox(tr("Airbus style callout"));
-    airbusAlc->setObjectName(QStringLiteral("alertsAirbusAlc"));
-    airbusAlc->setToolTip(tr("The voice sounds like an Airbus cockpit callout instead of saying \"Warning. High ALC\"."));
-    airbusAlc->setChecked(m_cfg.airbusAlc);
     for (int i = 0; i < alerts::EventCount; ++i)
     {
         const Event e = Event(i);
         const QString title = titleOf(e);
-        g->addWidget(new QLabel(title), row, 0);
+        if (hasStyles(e))
+        {
+            ui[i].style = new QComboBox();
+            ui[i].style->setObjectName(QStringLiteral("alert%1Style").arg(QLatin1String(kEventKeys[i])));
+            ui[i].style->setAccessibleName(tr("%1: voice style").arg(title));
+            ui[i].style->addItem(tr("Normal voice"), QString());
+            ui[i].style->addItem(tr("Airbus style"), QStringLiteral("airbus"));
+            ui[i].style->addItem(tr("Boeing style"), QStringLiteral("boeing"));
+            ui[i].style->setCurrentIndex(std::max(0, ui[i].style->findData(m_cfg.rows[i].style)));
+            ui[i].style->setToolTip(tr("What is played when Voice is ticked. Each row has its own choice."));
+            auto *t = new QHBoxLayout();
+            t->addWidget(new QLabel(title), 1);
+            t->addWidget(ui[i].style);
+            g->addLayout(t, row, 0);
+        }
+        else
+            g->addWidget(new QLabel(title), row, 0);
         const auto tick = [&](int col, bool on, const char *name, const QString &what)
         {
             auto *b = new QCheckBox();
@@ -609,14 +629,6 @@ void SoundAlerts::editSettings(QWidget *parent)
             w->setContentsMargins(20, 0, 0, 0);
             w->addWidget(watch);
             g->addLayout(w, row++, 0, 1, 5);
-        }
-        if (e == alerts::HighSwr || e == alerts::HighAlc)
-        {
-            auto *o = new QHBoxLayout();
-            o->setContentsMargins(20, 0, 0, 8);
-            o->addWidget(e == alerts::HighSwr ? airbus : airbusAlc);
-            o->addStretch(1);
-            g->addLayout(o, row++, 0, 1, 5);
         }
         if (hasModes(e))
         {
@@ -766,6 +778,8 @@ void SoundAlerts::editSettings(QWidget *parent)
         {
             c.rows[i].chime = ui[i].chime->isChecked();
             c.rows[i].voice = ui[i].voice->isChecked();
+            if (ui[i].style)
+                c.rows[i].style = ui[i].style->currentData().toString();
             c.rows[i].spell = ui[i].spell && ui[i].spell->isChecked();
             c.rows[i].morse = ui[i].morse && ui[i].morse->isChecked();
             for (const QCheckBox *b : ui[i].modes)
@@ -787,8 +801,6 @@ void SoundAlerts::editSettings(QWidget *parent)
         c.onlyInBackground = bg->isChecked();
         c.repeatMin = rep->value();
         c.ftFirstOnly = firstOnly->isChecked();
-        c.airbusSwr = airbus->isChecked();
-        c.airbusAlc = airbusAlc->isChecked();
         return c;
     };
     // Says why something ticked would stay silent.
@@ -802,6 +814,8 @@ void SoundAlerts::editSettings(QWidget *parent)
             ui[i].test->setEnabled(c.rows[i].any());
             if (ui[i].spell)
                 ui[i].spell->setEnabled(c.rows[i].voice);
+            if (ui[i].style)
+                ui[i].style->setEnabled(c.rows[i].voice);
             any = any || c.rows[i].any();
             if (c.rows[i].any() && hasModes(Event(i)) && c.rows[i].modes.isEmpty())
                 why << tr("\"%1\": tick at least one mode.").arg(titleOf(Event(i)));
@@ -816,8 +830,6 @@ void SoundAlerts::editSettings(QWidget *parent)
             why << tr("Nothing is ticked yet, so nothing will be heard.");
         if (c.on && c.onlyInBackground)
             why << tr("Nothing is heard while you are using a TCI Digi window (ticked below).");
-        airbusAlc->setEnabled(c.rows[alerts::HighAlc].voice);
-        airbus->setEnabled(c.rows[alerts::CautionSwr].voice || c.rows[alerts::HighSwr].voice);
         hint->setText(why.join(QLatin1Char('\n')));
         hint->setVisible(!why.isEmpty());
     };

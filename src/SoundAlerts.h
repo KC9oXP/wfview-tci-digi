@@ -29,6 +29,7 @@ struct AlertConfig
         bool voice = false;
         bool morse = false;
         bool spell = false; // Calling, Watched: the voice says the callsign in phonetics
+        QString style; // SWR and ALC rows: cockpit callout instead of the voice, "airbus" or "boeing"
         QSet<QString> modes; // Calling, Watched: FT, CW, RTTY, PSK, Olivia, MT63, AMTOR
         bool any() const
         {
@@ -49,8 +50,6 @@ struct AlertConfig
     QString device; // empty: the system's default
     bool onlyInBackground = false;
     int repeatMin = 5;
-    bool airbusSwr = false; // SWR caution and high SWR: the voice is an Airbus style callout
-    bool airbusAlc = false; // the same for high ALC
     bool ftFirstOnly = false; // FT8 / FT4: not every message to you, only the first of each station
 
     void load(QSettings *s);

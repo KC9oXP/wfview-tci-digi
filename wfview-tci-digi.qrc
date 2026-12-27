@@ -10,6 +10,9 @@
         <file alias="sounds/airbus/caution_swr.wav">resources/sounds/airbus/caution_swr.wav</file>
         <file alias="sounds/man/caution_swr.wav">resources/sounds/man/caution_swr.wav</file>
         <file alias="sounds/woman/caution_swr.wav">resources/sounds/woman/caution_swr.wav</file>
+        <file alias="sounds/boeing/caution_swr.wav">resources/sounds/boeing/caution_swr.wav</file>
+        <file alias="sounds/boeing/high_alc.wav">resources/sounds/boeing/high_alc.wav</file>
+        <file alias="sounds/boeing/high_swr.wav">resources/sounds/boeing/high_swr.wav</file>
         <file alias="sounds/chime-marimba/caution.wav">resources/sounds/chime-marimba/caution.wav</file>
         <file alias="sounds/chime-soft-bell/caution.wav">resources/sounds/chime-soft-bell/caution.wav</file>
         <file alias="sounds/chime-radio-beep/caution.wav">resources/sounds/chime-radio-beep/caution.wav</file>
