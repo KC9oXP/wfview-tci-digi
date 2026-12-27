@@ -1120,5 +1120,5 @@ WSJT-X's `MainWindow::processMessage`; worked before and the decode highlighting
 AD1C's country file (country-files.com, free to use and pass on; see
 `resources/cty.dat_copyright.txt`). The voices in `resources/sounds` were made with
 the Kokoro-82M v1.0 text-to-speech model (voices am_michael and af_heart, Apache License 2.0; see
-`resources/sounds/LICENSE-Kokoro.txt`); the chimes were made for this program. `resources/gridstate.txt` is made from Natural Earth's
+`resources/sounds/LICENSE-Kokoro.txt`), except the high SWR call, which the author supplied; the chimes were made for this program. `resources/gridstate.txt` is made from Natural Earth's
 1:50m admin-1 boundaries (public domain) by `tools/make-gridstate.py`.

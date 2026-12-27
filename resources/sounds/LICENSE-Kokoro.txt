@@ -1,4 +1,4 @@
-The voice clips in this folder (man/, woman/) were generated with the Kokoro-82M v1.0
+The voice clips in this folder (man/, woman/), except high_swr.wav, were generated with the Kokoro-82M v1.0
 text-to-speech model by hexgrad (voices am_michael and af_heart), which is licensed under
 the Apache License, Version 2.0:
 
