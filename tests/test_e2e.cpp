@@ -2314,6 +2314,31 @@ static void runPskReporterAndFreqBox()
     // a call picked from a receive pane is reported too
     emit RxCalls::instance() -> callPicked(QStringLiteral("K1ABC"), QStringLiteral("CW"));
     CHECK(pskr->waiting() == 2);
+    // FT8: a doubtful call to us and a "?" decode are not reported; a good one is
+    if (auto *ft = w.findChild<FtEngine *>())
+    {
+        FtDecode f;
+        f.slotMs = 1700000000000LL;
+        f.freq = 1200;
+        f.msg = QStringLiteral("KC9OXP L23IQG R DO36");
+        f.ap = 2;
+        f.qual = 0.3;
+        f.doubtful = true;
+        emit ft->decoded(f.slotMs, 0, {f});
+        f.msg = QStringLiteral("CQ N5LOW EM12");
+        f.ap = 1;
+        f.qual = 0.1;
+        f.doubtful = false;
+        emit ft->decoded(f.slotMs, 0, {f});
+        CHECK(pskr->waiting() == 2);
+        f.msg = QStringLiteral("CQ N5GUD EM12");
+        f.ap = 0;
+        f.qual = 0.9;
+        emit ft->decoded(f.slotMs, 0, {f});
+        CHECK(pskr->waiting() == 3);
+    }
+    else
+        CHECK(false);
     pskrBtn->click(); // off
     CHECK(!pskr->enabled() && pskrBtn->text() == QStringLiteral("PSKR off"));
 }
@@ -3188,6 +3213,16 @@ MyCall=KC9OXP
     QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
     settings.setValue(QStringLiteral("Station/MyCall"), QStringLiteral("KC9OXP"));
     settings.setValue(QStringLiteral("WSJTX/Dir"), wdir);
+    // The decodes below go into ft-all.txt: in this test's folder (the last window's settings are gone).
+    settings.setValue(QStringLiteral("Paths/Data"), tmp.filePath(QStringLiteral("data")));
+    AppPaths::init(&settings);
+    struct Release
+    {
+        ~Release()
+        {
+            AppPaths::init(nullptr);
+        }
+    } release;
     // First start, WSJT-X not where it was looked for: the question offers to choose the folder.
     {
         const QString empty = tmp.filePath(QStringLiteral("nothing"));
@@ -3276,6 +3311,49 @@ MyCall=KC9OXP
     CHECK(bgOf(3) == 0xff0063u && textOf(3).endsWith(QStringLiteral(" AS")));
     CHECK(bgOf(4) == 0xff6666u); // my call
     CHECK(band->item(1, 4)->foreground().color() == QColor(Qt::black)); // readable on WSJT-X's light green
+
+    // 1.0.4: a call to us that the decoder filled in itself (a2) is dimmed and not answered until the
+    // station is heard again.
+    {
+        const auto pass = [&](qint64 at, const char *msg, int ap, double qual)
+        {
+            FtPass p;
+            p.slotMs = at;
+            p.ok = true;
+            p.final = true;
+            FtDecode d;
+            d.slotMs = at;
+            d.snr = -20;
+            d.freq = 2100;
+            d.msg = QLatin1String(msg);
+            d.ap = ap;
+            d.qual = qual;
+            p.decodes = {d};
+            CHECK(QMetaObject::invokeMethod(&ft, "onPassDone", Qt::DirectConnection, Q_ARG(FtPass, p)));
+            QCoreApplication::processEvents();
+        };
+        const auto last = [&](QTableWidget *t) { return t->item(t->rowCount() - 1, 4); };
+        ft.setAutoAnswer(true);
+        const qint64 s0 = slot - 40 * 15000;
+        pass(s0, "KC9OXP NT3VOO R CC75", 2, 0.1);
+        std::printf("  doubtful: #%06x on #%06x \"%s\"\n",
+                    last(band)->foreground().color().rgb() & 0xffffff,
+                    last(band)->background().color().rgb() & 0xffffff,
+                    qPrintable(last(band)->text()));
+        CHECK(last(band)->text().contains(QStringLiteral("NT3VOO")) && last(band)->text().contains(QStringLiteral("a2 ?")));
+        CHECK((last(band)->background().color().rgb() & 0xffffff) != 0xff6666u && !last(band)->toolTip().isEmpty());
+        CHECK(!ft.txEnabled() && ft.dxCall() != QStringLiteral("NT3VOO"));
+        pass(s0 + 15000, "KC9OXP K7DBT DN31", 2, 0.4); // no "?", still only heard once
+        CHECK(!ft.txEnabled() && !last(band)->toolTip().isEmpty());
+        pass(s0 + 45000, "KC9OXP K7DBT DN31", 2, 0.4); // calls again: a real one
+        CHECK((last(band)->background().color().rgb() & 0xffffff) == 0xff6666u && last(band)->toolTip().isEmpty());
+        CHECK(ft.txEnabled() && ft.dxCall() == QStringLiteral("K7DBT"));
+        ft.haltTx();
+        pass(s0 + 60000, "KC9OXP N7SURE CN85", 0, 0.9); // decoded without help: answered at once
+        CHECK(ft.txEnabled() && ft.dxCall() == QStringLiteral("N7SURE"));
+        ft.haltTx();
+        ft.setAutoAnswer(false);
+    }
 
     // A logged FT8 QSO goes into WSJT-X's log as WSJT-X writes it, and counts at once.
     Qso q;
@@ -3451,6 +3529,17 @@ static void runSoundAlerts()
     everything();
     std::printf("  heard: %s\n", qPrintable(got.join(QLatin1Char(' '))));
     CHECK(got == QStringList{QStringLiteral("0:WL7OU")}); // only calling, only FT8
+    {
+        FtDecode d; // a doubtful call to us is silent
+        d.slotMs = 1700000000000LL;
+        d.freq = 1200;
+        d.msg = QStringLiteral("KC9OXP NT3VOO R CC75");
+        d.ap = 2;
+        d.doubtful = true;
+        emit ft->decoded(d.slotMs, 0, {d});
+        pump(100);
+        CHECK(got.size() == 1);
+    }
     // Every message to me sounds, the same station's too; my own and other people's do not.
     for (const char *m : {"KC9OXP WL7OU -12", "KC9OXP WL7OU -12", "KC9OXP WL7OU RR73", "KC9OXP <...> -10"})
         ftMsg(m);

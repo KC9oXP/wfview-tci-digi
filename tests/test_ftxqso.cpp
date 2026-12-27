@@ -153,6 +153,32 @@ int main()
         CHECK(r.acted && d.dxCall() == "N0CALL" && d.nextTx() == 3 && d.reportRcvd() == "-11");
     }
 
+    std::printf("Doubtful calls to us (a2)\n");
+    {
+        const long long t = 1798353600000LL, p = 15000;
+        CallerCheck c;
+        // As heard overnight 2026-12-27: with and without "?", all made of noise.
+        CHECK(c.doubtful(parse("KC9OXP NT3VOO R CC75"), 2, 0.10, t));
+        CHECK(c.doubtful(parse("KC9OXP L23IQG R DO36"), 2, 0.30, t + 4 * p));
+        // The same caller, another message in the same period: still not confirmed.
+        CHECK(c.doubtful(parse("KC9OXP L23IQG -10"), 2, 0.30, t + 4 * p));
+        // A real station calls again two periods later.
+        CHECK(c.doubtful(parse("KC9OXP K7XYZ DN31"), 2, 0.30, t));
+        CHECK(!c.doubtful(parse("KC9OXP K7XYZ DN31"), 2, 0.10, t + 2 * p));
+        CHECK(!c.doubtful(parse("KC9OXP K7XYZ DN31"), 2, 0.10, t + 2 * p)); // and stays confirmed
+        // Heard without help before (its CQ), then calls us: good at once, also as K1ABC/P.
+        CHECK(!c.doubtful(parse("CQ K1ABC FN42"), 0, 0.9, t));
+        CHECK(!c.doubtful(parse("KC9OXP K1ABC FN42"), 2, 0.12, t + p));
+        CHECK(!c.doubtful(parse("KC9OXP K1ABC/P FN42"), 2, 0.12, t + 3 * p));
+        // Not a2: never doubtful. A later a2 an hour on is judged afresh.
+        CHECK(!c.doubtful(parse("KC9OXP W1AW -05"), 0, 0.05, t));
+        CHECK(!c.doubtful(parse("KC9OXP W1AW RR73"), 3, 0.05, t + p));
+        CHECK(c.doubtful(parse("KC9OXP K1ABC FN42"), 2, 0.5, t + 3 * p + CallerCheck::keepMs + p));
+        // A caller not known cannot be confirmed.
+        CHECK(c.doubtful(parse("KC9OXP <...> -10"), 2, 0.5, t));
+        CHECK(c.doubtful(parse("KC9OXP <...> -10"), 2, 0.5, t + 2 * p));
+    }
+
     std::printf("Slots\n");
     CHECK(slotStart(Mode::FT8, 1000LL * 3600 + 14999) == 1000LL * 3600);
     CHECK(slotStart(Mode::FT4, 7600) == 7500);

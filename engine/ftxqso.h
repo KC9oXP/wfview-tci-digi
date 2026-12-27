@@ -20,6 +20,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -690,6 +692,60 @@ private:
     bool m_logged = false;
     bool m_last73 = false;
     bool m_sentFirst73 = false;
+};
+
+// ---------------------------------------------------------------------------
+// Doubtful calls to us
+// ---------------------------------------------------------------------------
+
+// WSJT-X marks a decode "?" below this quality.
+constexpr double kLowQuality = 0.17;
+
+// A decode of a-priori type 2 ("MyCall ??? ???") had our own call filled in by the decoder, over the
+// whole band and in every period. Now and then noise passes the checksum that way: our call is always
+// right in it, and the caller and the grid are random. So such a line is doubtful until its caller has
+// been decoded another way, or in another period: a real station calls again, a made-up one does not.
+class CallerCheck
+{
+public:
+    static constexpr long long keepMs = 60LL * 60 * 1000;
+
+    // Judges one decode and remembers its sender. Give it every decode once, in order.
+    bool doubtful(const Message &m, int ap, double qual, long long slotMs)
+    {
+        const std::string from = upper(stripHash(m.from));
+        const bool known = isCall(from);
+        const bool sure = ap == 0 && qual >= kLowQuality;
+        bool heard = false;
+        if (known)
+        {
+            const auto it = m_heard.find(baseCall(from));
+            heard = it != m_heard.end() && slotMs - it->second.slotMs <= keepMs
+                && (it->second.sure || it->second.slotMs != slotMs);
+            Heard &h = m_heard[baseCall(from)];
+            // The first period stays, so a second message in the same period does not count as "again".
+            if (!heard)
+                h = {slotMs, sure};
+            else
+                h = {slotMs, true};
+            if (m_heard.size() > 5000)
+                forget(slotMs);
+        }
+        return ap == 2 && !heard;
+    }
+
+private:
+    struct Heard
+    {
+        long long slotMs = 0;
+        bool sure = false; // decoded without our call filled in, or in two periods
+    };
+    void forget(long long nowMs)
+    {
+        for (auto it = m_heard.begin(); it != m_heard.end();)
+            it = nowMs - it->second.slotMs > keepMs ? m_heard.erase(it) : std::next(it);
+    }
+    std::map<std::string, Heard> m_heard; // by base call
 };
 
 } // namespace ftx

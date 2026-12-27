@@ -926,6 +926,12 @@ bool FtEngine::maybeAutoAnswer(const QVector<FtDecode> &fresh)
         if (!m_lastWorked.isEmpty() && ftx::sameCall(m.from, m_lastWorked.toStdString())
             && now - m_lastWorkedMs < 5 * 60 * 1000)
             continue;
+        // Most likely noise with our call filled in by the decoder: wait until the station calls again.
+        if (d.doubtful)
+        {
+            setStatus(tr("Auto answer: waiting to hear %1 again (doubtful decode).").arg(QString::fromStdString(m.from)));
+            continue;
+        }
         if (!best || d.snr > best->snr)
             best = &d;
     }
@@ -1106,11 +1112,12 @@ void FtEngine::onPassDone(FtPass p)
         flushBatch();
     m_batchSlot = p.slotMs;
     m_batchMode = p.mode;
-    for (const FtDecode &d : p.decodes)
+    for (FtDecode &d : p.decodes)
     {
         if (seen.contains(d.msg))
             continue;
         seen.insert(d.msg);
+        d.doubtful = m_callers.doubtful(ftx::parse(d.msg.toStdString()), d.ap, d.qual, d.slotMs);
         m_batch.push_back(d);
         if (m_live && p.mode == (m_mode == ftx::Mode::FT4 ? 1 : 0))
         {

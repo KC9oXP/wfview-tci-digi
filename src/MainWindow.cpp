@@ -3212,9 +3212,14 @@ void MainWindow::ftDecoded(qint64 slotMs, int mode, const QVector<FtDecode> &dec
     const QString name = mode == 1 ? QStringLiteral("FT4") : QStringLiteral("FT8");
     for (const FtDecode &d : decodes)
     {
-        m_alerts->ftDecoded(d.msg);
+        // Doubtful: most likely noise with our call filled in by the decoder. No sound until heard again.
+        if (!d.doubtful)
+            m_alerts->ftDecoded(d.msg);
         m_gridTracker->ftDecode(slotMs, d.snr, d.dt, d.freq, mode == 1, d.msg);
         if (dial <= 0 || !m_pskr->enabled())
+            continue;
+        // Nothing doubtful goes on the map: those, and what is marked "?".
+        if (d.doubtful || d.qual < ftx::kLowQuality)
             continue;
         // The sender of each standard message (and every CQ), as WSJT-X reports them.
         const ftx::Message m = ftx::parse(d.msg.toStdString());

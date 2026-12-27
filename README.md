@@ -431,7 +431,12 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   the radio. *Options: Warn when the radio is not in USB or a data mode* turns it off.
 - **Auto answer** (next to *Hold Tx Freq*): when *Enable Tx* is off and a station calls you, it
   is answered as if you had double-clicked its message, and Enable Tx goes on. A 73 or RRR, and
-  the station you just logged (for 5 minutes), do not start a QSO.
+  the station you just logged (for 5 minutes), do not start a QSO; nor does a doubtful call (below)
+  until the station is heard again.
+- **Doubtful calls to you:** with *AP* on, the decoder also tries each weak signal with your call
+  already filled in (`a2`), and now and then plain noise passes: your call with a caller and grid that
+  do not exist. Such a line is shown dimmed and sets off no sound alert until the same caller has
+  been decoded without that help, or in a second period, within an hour.
 - **Tx watchdog** (*Options*, 6 minutes by default): Enable Tx goes off when the same message has
   been sent that long.
 - **Logging:** when a QSO ends the program asks before logging it (*Options*: or logs it at once,
@@ -459,7 +464,8 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   *Highlight by mode* and LoTW days are taken from `WSJT-X.ini`; *Import from WSJT-X* and
   *WSJT-X defaults* do it again. Countries come from AD1C's `cty.dat` (WSJT-X's updated copy when
   it has one, else the one built in); LoTW users from WSJT-X's `lotw-user-activity.csv`.
-- **Spotting:** every decoded sender to PSK Reporter (when it is on), and every decode to
+- **Spotting:** every decoded sender to PSK Reporter (when it is on; not doubtful calls or decodes
+  marked `?`), and every decode to
   GridTracker as WSJT-X's own decode message (when the link is on), so GridTracker shows FT8/FT4
   traffic exactly as it does from WSJT-X; GridTracker also gets the Rx and Tx audio frequencies
   (its red Tx line), Enable Tx, the DX call and grid and the message being sent. Decodes and transmissions are also written to

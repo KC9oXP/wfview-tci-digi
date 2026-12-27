@@ -69,6 +69,13 @@ const QColor kTxColour(0x5a, 0x50, 0x14);
 const QColor kDx(0x1f, 0x35, 0x5c);
 const QColor kSep(0x2a, 0x2e, 0x34);
 
+// a colour faded towards the list's background
+QColor faded(const QColor &c, const QColor &base, double keep)
+{
+    const auto mix = [keep](int a, int b) { return qRound(a * keep + b * (1.0 - keep)); };
+    return QColor(mix(c.red(), base.red()), mix(c.green(), base.green()), mix(c.blue(), base.blue()));
+}
+
 QString hms(qint64 ms, bool ft4)
 {
     // FT4 slots start on half seconds; WSJT-X shows whole seconds for both.
@@ -1105,11 +1112,18 @@ void FtPanel::addDecodes(qint64 slotMs, int mode, const QVector<FtDecode> &decod
             bg = kCqColour;
         else if (fromDx)
             bg = kDx;
+        if (d.doubtful)
+        {
+            const QColor base = m_band->palette().color(QPalette::Base);
+            if (bg.isValid())
+                bg = faded(bg, base, 0.25);
+            fg = faded(m_band->palette().color(QPalette::Text), base, 0.6);
+        }
         const int kind = (m.cq ? kCq : kOther) | (toMe ? kToMe : kOther);
         QString text = d.msg;
         if (d.ap > 0)
             text += QStringLiteral("   a%1").arg(d.ap);
-        if (d.qual < 0.17)
+        if (d.qual < ftx::kLowQuality)
             text += QStringLiteral(" ?");
         if (!append.isEmpty())
             text = text.leftJustified(24, QLatin1Char(' ')) + QLatin1Char(' ') + append; // WSJT-X: at a fixed column
@@ -1119,12 +1133,23 @@ void FtPanel::addDecodes(qint64 slotMs, int mode, const QVector<FtDecode> &decod
                                    QString::number(qRound(d.freq)),
                                    QStringLiteral("~  ") + text};
         const QVariant data = QVariant::fromValue(d);
-        addRow(m_band, cells, bg, data, kind, fg);
+        const QString tip = d.doubtful
+            ? tr("Doubtful: the decoder filled in your call itself (AP), so this may be noise. It counts as a "
+                 "real call when the station is heard again.")
+            : QString();
+        const auto add = [&](QTableWidget *t)
+        {
+            addRow(t, cells, bg, data, kind, fg);
+            if (!tip.isEmpty())
+                for (int c = 0; c < 5; ++c)
+                    t->item(t->rowCount() - 1, c)->setToolTip(tip);
+        };
+        add(m_band);
         if (toMe || fromDx || std::fabs(d.freq - m_e->rxHz()) <= tol)
         {
             if (slotMs != m_lastRxSlot)
                 m_lastRxSlot = slotMs;
-            addRow(m_rx, cells, bg, data, kind, fg);
+            add(m_rx);
         }
     }
     // New decodes always bring both lists back to the newest line, as in WSJT-X.

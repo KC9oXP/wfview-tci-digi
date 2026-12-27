@@ -48,6 +48,7 @@ struct FtDecode
     QString msg;
     int ap = 0; // WSJT-X a-priori type (0 none)
     double qual = 1.0;
+    bool doubtful = false; // our call was filled in by the decoder and the caller is not confirmed yet
     int shiftMs = 0; // the tab's time shift when it was decoded (see FtEngine::timeShiftMs)
     // DT by the PC clock, whatever the tab's shift was.
     double pcDt() const
@@ -456,6 +457,7 @@ private:
     QString m_radioMode;
     bool m_radioTx = false;
 
+    ftx::CallerCheck m_callers;
     std::map<qint64, QSet<QString>> m_seen; // per slot: messages already shown
     ftx::DtAverage m_dtAverage;
     double m_audioDelayMs = 0.0;
