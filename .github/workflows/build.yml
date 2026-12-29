@@ -247,6 +247,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    timeout-minutes: 40
     # Not released (built from source by its users); keeps the source building on a Mac.
     # macOS 15 / Xcode 16: Qt 6.8.1 does not build with the macOS 26 SDK.
     # Intel: GitHub is short of Apple silicon machines (jobs are cancelled after 15 minutes).
@@ -260,8 +261,14 @@ jobs:
           cache: true
       - name: FT8/FT4 library (WSJT-X Fortran)
         run: |
-          brew install gcc fftw
-          FC="$(ls $(brew --prefix gcc)/bin/gfortran-* | head -1)" engine/wsjtx/build-ftx.sh "$PWD/ftx"
+          # Homebrew has few ready-made packages for Intel Macs any more and would compile gcc and
+          # FFTW's optional parts for hours: use the image's own gfortran and FFTW without extras.
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+          brew install --ignore-dependencies fftw
+          fc="$(ls "$(brew --prefix)"/bin/gfortran-* 2>/dev/null | sort -V | tail -1)"
+          [ -n "$fc" ] || { echo "no gfortran on this image"; ls "$(brew --prefix)/bin" | grep -i -E 'gcc|fortran'; exit 1; }
+          "$fc" --version | head -1
+          FC="$fc" engine/wsjtx/build-ftx.sh "$PWD/ftx"
           ls -l ftx/*.dylib
       - name: Build app
         run: |
