@@ -5,6 +5,8 @@
 #include <QApplication>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -17,6 +19,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QStatusBar>
+#include <QSysInfo>
 #include <QTimer>
 #include <QUrl>
 #include <QVariant>
@@ -34,6 +37,30 @@ bool trustedUrl(const QString &url)
     const QUrl u(url);
     return u.isValid() && u.scheme() == QLatin1String("https") && u.host() == QLatin1String("github.com")
         && u.path().startsWith(QLatin1String("/KC9oXP/wfview-tci-digi/"));
+}
+
+// Put there by the Windows installer (its uninstaller sits beside the program) or by the .deb
+// (/usr/lib/wfview-tci-digi), not unzipped or run as an AppImage.
+bool installedCopy()
+{
+    const QString dir = QApplication::applicationDirPath();
+#ifdef Q_OS_WIN
+    return QFileInfo::exists(QDir(dir).filePath(QStringLiteral("unins000.exe")));
+#else
+    return dir.startsWith(QLatin1String("/usr/lib/wfview-tci-digi/"));
+#endif
+}
+
+// The end of the name of the release file for this computer.
+QString wantedPackage()
+{
+#ifdef Q_OS_WIN
+    const bool windows = true;
+#else
+    const bool windows = false;
+#endif
+    const bool arm64 = QSysInfo::buildCpuArchitecture() == QLatin1String("arm64");
+    return QString::fromStdString(versioncheck::packageSuffix(windows, arm64, installedCopy()));
 }
 } // namespace
 
@@ -135,12 +162,8 @@ void UpdateCheck::finished(QNetworkReply *reply, bool manual)
                     bestUrl = o.value(QStringLiteral("html_url")).toString();
                     bestDownload.clear();
                     bestAsset.clear();
-                    // The file for this computer: the Windows zip or the Linux AppImage.
-#ifdef Q_OS_WIN
-                    const QString want = QStringLiteral("-win64.zip");
-#else
-                    const QString want = QStringLiteral(".AppImage");
-#endif
+                    // The file for this computer, of the kind this copy came from.
+                    const QString want = wantedPackage();
                     for (const QJsonValue &a : o.value(QStringLiteral("assets")).toArray())
                     {
                         const QJsonObject ao = a.toObject();
@@ -213,8 +236,11 @@ void UpdateCheck::finished(QNetworkReply *reply, bool manual)
         if (!bestDownload.isEmpty())
             text += tr("<br><br>Download for this computer:<br><a href=\"%1\">%2</a>")
                         .arg(bestDownload, bestAsset.toHtmlEscaped());
-        text += tr("<br><br>Nothing is installed automatically: unzip the new version and run it "
-                   "in place of this one. Your settings are kept.");
+        text += installedCopy()
+            ? tr("<br><br>Nothing is installed automatically: download the new version and install it "
+                 "over this one. Your settings are kept.")
+            : tr("<br><br>Nothing is installed automatically: unzip the new version and run it "
+                 "in place of this one. Your settings are kept.");
         QMessageBox box(QMessageBox::Information, tr("Check for updates"), text, QMessageBox::NoButton, m_window);
         box.setTextFormat(Qt::RichText);
         box.setTextInteractionFlags(Qt::TextBrowserInteraction);

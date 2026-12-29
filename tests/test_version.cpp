@@ -49,6 +49,14 @@ int main()
     CHECK(!isNewer("nightly", "0.5.2")); // not a version: never offered
     CHECK(!isNewer("v0.5.3-alpha", "test")); // a test build never sees an update
 
+    std::printf("packageSuffix\n");
+    CHECK(packageSuffix(true, false, false) == "-win64.zip"); // the name older versions look for
+    CHECK(packageSuffix(true, false, true) == "-win64-setup.exe");
+    CHECK(packageSuffix(false, false, false) == "-x86_64.AppImage");
+    CHECK(packageSuffix(false, true, false) == "-aarch64.AppImage");
+    CHECK(packageSuffix(false, false, true) == "_amd64.deb");
+    CHECK(packageSuffix(false, true, true) == "_arm64.deb");
+
     std::printf(g_fail ? "FAILED (%d)\n" : "ALL PASSED\n", g_fail);
     return g_fail ? 1 : 0;
 }

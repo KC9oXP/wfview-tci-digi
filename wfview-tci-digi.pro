@@ -23,6 +23,8 @@ win32 {
 
 INCLUDEPATH += src engine engine/ggmorse/include
 RESOURCES += wfview-tci-digi.qrc
+# Plain char is unsigned on ARM Linux and signed everywhere else the program is built.
+linux: QMAKE_CXXFLAGS += -fsigned-char
 macx: ICON = icons/wfview-tci-digi.icns
 
 HEADERS += \

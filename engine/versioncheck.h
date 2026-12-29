@@ -54,6 +54,17 @@ inline int compare(const std::vector<int> &a, const std::vector<int> &b)
     return 0;
 }
 
+// The end of the name of the release file that suits a computer and the way this copy got there:
+// installed = by the Windows installer or from the .deb, otherwise the zip / the AppImage.
+inline std::string packageSuffix(bool windows, bool arm64, bool installed)
+{
+    if (windows)
+        return installed ? "-win64-setup.exe" : "-win64.zip";
+    if (installed)
+        return arm64 ? "_arm64.deb" : "_amd64.deb";
+    return arm64 ? "-aarch64.AppImage" : "-x86_64.AppImage";
+}
+
 // True when the release tag names a higher version than the running one.
 // False when either cannot be read as a version.
 inline bool isNewer(const std::string &releaseTag, const std::string &running)

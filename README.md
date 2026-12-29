@@ -89,12 +89,19 @@ above v2.25 (GitHub's "Latest" label still points at the v2 line, so look past i
    press *Send* (or use the F1-F10 macros). Start with a low *TX level* and keep ALC near
    zero.
 
-**Windows:** download the zip from [Releases](https://github.com/KC9oXP/wfview-tci-digi/releases),
-unzip it anywhere and run `wfview-tci-digi.exe` (if a DLL is missing, run
-`vc_redist.x64.exe` from the same folder first). **Linux (x86-64):** download
-`wfview-tci-digi-<version>-x86_64.AppImage` from the same page, then
-`chmod +x wfview-tci-digi-*.AppImage` and run it (no install needed; built on Ubuntu 22.04, so
-most current distributions work). **macOS:** build from source (see [Building](#building)).
+**Downloads** are on the [Releases](https://github.com/KC9oXP/wfview-tci-digi/releases) page:
+
+| System | File | How |
+|---|---|---|
+| Windows 10 / 11 (64-bit) | `...-win64-setup.exe` | Run it. Installs for you alone or for all users. |
+| Windows, portable | `...-win64.zip` | Unzip anywhere, run `wfview-tci-digi.exe`. If a DLL is missing, run `vc_redist.x64.exe` from the same folder first. |
+| Debian 12, Ubuntu 22.04, Mint 21 or newer | `..._amd64.deb` | `sudo apt install ./wfview-tci-digi_*_amd64.deb` |
+| Other Linux (x86-64) | `...-x86_64.AppImage` | `chmod +x` it, then run it. |
+| Raspberry Pi 4 / 5, other ARM64 Linux (64-bit system) | `..._arm64.deb` or `...-aarch64.AppImage` | As above. |
+| macOS | | Build from source (see [Building](#building)). |
+
+The packages are not code signed, so Windows may show "Windows protected your PC": *More info*, then
+*Run anyway*. Settings are shared, so you can change from the zip to the installer and keep them.
 
 ## Screenshots
 
@@ -860,7 +867,7 @@ logged QSO is always written to the ADIF file. Each one can also go, as soon as 
   the status bar shows "Version x.y.z is available": click it to open the release page,
   or *skip* to hear no more about that version. Nothing is installed for you.
 - Help > *Check for updates...* asks at any time and shows links to the release page and
-  to the download for your computer (Windows zip or Linux AppImage). Options > *Check for
+  to the download for your computer (the same kind of package you have now). Options > *Check for
   updates at start-up* switches the start-up check off.
 - The only thing sent is the request for the public list of releases.
 
@@ -984,6 +991,9 @@ engine/wsjtx/build-ftx.sh build/ftx
 This makes `ftx` and `ftx_tx` (`.dll` on Windows, `lib*.so`, `lib*.dylib`);
 put them (and any DLLs copied beside them) next to the program (the AppImage has them in `usr/lib`). Without them the tab says
 so and the rest of the program works. See `engine/wsjtx/README.md`.
+
+**Windows packages in one go:** `packaging\windows\Build-Windows.ps1` builds, tests and makes the zip
+and the installer. How releases are made: [docs/RELEASING.md](docs/RELEASING.md).
 
 Tests. The modems are Qt-free engines (`engine/`), each tested encoder -> decoder with
 noise, clock error and frequency offsets:

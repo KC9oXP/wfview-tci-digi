@@ -8,3 +8,8 @@ release/
 debug/
 screens/
 .qmake.stash
+releases/
+ftx/
+AppDir/
+*.AppImage
+*.deb

@@ -1,30 +1,39 @@
 name: Build
 
+# A push to main builds and tests every package. Pushing a version tag (v1.0.5-beta) does the
+# same and then, only if every build passed, publishes them on the Releases page with the notes
+# from docs/release-notes/<version>.md. See docs/RELEASING.md.
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
-  # Publishing a release builds its tag again and attaches the AppImage to it.
-  release:
-    types: [ published ]
-  # Run by hand on a v* tag (Actions > Build > Run workflow > pick the tag) to attach it again.
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
   QT_VERSION: '6.8.1'
 
 jobs:
   linux:
-    # Ubuntu 22.04 (glibc 2.35) so the AppImage also runs on older distributions.
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write   # attach the AppImage to the release of a v* tag
+    # Ubuntu 22.04 (glibc 2.35) so the packages also run on older distributions.
+    name: linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64,  deb: amd64, runner: ubuntu-22.04,     qt: linux_gcc_64 }
+          # 64-bit ARM: Raspberry Pi 4 / 5 with a 64-bit system.
+          - { arch: aarch64, deb: arm64, runner: ubuntu-22.04-arm, qt: linux_gcc_arm64 }
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
-          arch: linux_gcc_64
+          arch: ${{ matrix.qt }}
           modules: qtwebsockets
           cache: true
       - name: FT8/FT4 library (WSJT-X Fortran)
@@ -37,71 +46,71 @@ jobs:
         run: python3 tools/check-translations.py
       - name: Qt-free unit tests
         run: |
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_ftxqso.cpp -o test_ftxqso
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_ftxqso.cpp -o test_ftxqso
           ./test_ftxqso
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_ftxclock.cpp -o test_ftxclock
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_ftxclock.cpp -o test_ftxclock
           ./test_ftxclock
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_alerts.cpp -o test_alerts
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_alerts.cpp -o test_alerts
           ./test_alerts
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_workedb4.cpp -o test_workedb4
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_workedb4.cpp -o test_workedb4
           ./test_workedb4
-          g++ -std=c++17 -O2 -Wall -Isrc -Iengine tests/test_protocol.cpp src/tciprotocol.cpp engine/rttycore.cpp engine/rttytxsource.cpp -o test_protocol
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Isrc -Iengine tests/test_protocol.cpp src/tciprotocol.cpp engine/rttycore.cpp engine/rttytxsource.cpp -o test_protocol
           ./test_protocol
-          g++ -std=c++17 -O2 -Isrc -Iengine -Iengine/ggmorse/include tests/test_cw.cpp src/tciprotocol.cpp engine/ggmorse/src/ggmorse.cpp engine/ggmorse/src/resampler.cpp -o test_cw
+          g++ -fsigned-char -std=c++17 -O2 -Isrc -Iengine -Iengine/ggmorse/include tests/test_cw.cpp src/tciprotocol.cpp engine/ggmorse/src/ggmorse.cpp engine/ggmorse/src/resampler.cpp -o test_cw
           ./test_cw
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_psk.cpp engine/pskcore.cpp -o test_psk
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_psk.cpp engine/pskcore.cpp -o test_psk
           ./test_psk
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_pskmulti.cpp engine/pskmultidecoder.cpp engine/pskcore.cpp engine/spectrum.cpp -o test_pskmulti
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_pskmulti.cpp engine/pskmultidecoder.cpp engine/pskcore.cpp engine/spectrum.cpp -o test_pskmulti
           ./test_pskmulti
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_hell.cpp engine/hellcore.cpp -o test_hell
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_hell.cpp engine/hellcore.cpp -o test_hell
           ./test_hell
-          g++ -std=c++17 -O2 -Isrc -Iengine -Iengine/ggmorse/include tests/test_cwtx.cpp engine/cwtxcore.cpp engine/modemtxsource.cpp engine/pskcore.cpp engine/hellcore.cpp engine/ggmorse/src/ggmorse.cpp engine/ggmorse/src/resampler.cpp -o test_cwtx
+          g++ -fsigned-char -std=c++17 -O2 -Isrc -Iengine -Iengine/ggmorse/include tests/test_cwtx.cpp engine/cwtxcore.cpp engine/modemtxsource.cpp engine/pskcore.cpp engine/hellcore.cpp engine/ggmorse/src/ggmorse.cpp engine/ggmorse/src/resampler.cpp -o test_cwtx
           ./test_cwtx
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_sstv.cpp engine/sstvcore.cpp -o test_sstv
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_sstv.cpp engine/sstvcore.cpp -o test_sstv
           ./test_sstv
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_sstvboxes.cpp -o test_sstvboxes
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_sstvboxes.cpp -o test_sstvboxes
           ./test_sstvboxes
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_hellcolours.cpp -o test_hellcolours
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_hellcolours.cpp -o test_hellcolours
           ./test_hellcolours
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_rstparse.cpp -o test_rstparse
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_rstparse.cpp -o test_rstparse
           ./test_rstparse
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_squelch.cpp engine/pskcore.cpp engine/rttycore.cpp engine/rttytxsource.cpp -o test_squelch
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_squelch.cpp engine/pskcore.cpp engine/rttycore.cpp engine/rttytxsource.cpp -o test_squelch
           ./test_squelch
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_wefax.cpp engine/wefaxcore.cpp -o test_wefax
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_wefax.cpp engine/wefaxcore.cpp -o test_wefax
           ./test_wefax
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_navtex.cpp engine/navtexcore.cpp -o test_navtex
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_navtex.cpp engine/navtexcore.cpp -o test_navtex
           ./test_navtex
-          g++ -std=c++17 -O2 -Iengine tests/test_olivia.cpp engine/oliviacore.cpp -o test_olivia
+          g++ -fsigned-char -std=c++17 -O2 -Iengine tests/test_olivia.cpp engine/oliviacore.cpp -o test_olivia
           ./test_olivia
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_wwv.cpp engine/wwvcore.cpp -o test_wwv
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_wwv.cpp engine/wwvcore.cpp -o test_wwv
           ./test_wwv
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_version.cpp -o test_version
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_version.cpp -o test_version
           ./test_version
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_txlevel.cpp -o test_txlevel
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_txlevel.cpp -o test_txlevel
           ./test_txlevel
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_autolevel.cpp -o test_autolevel
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_autolevel.cpp -o test_autolevel
           ./test_autolevel
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_freqdigits.cpp -o test_freqdigits
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_freqdigits.cpp -o test_freqdigits
           ./test_freqdigits
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_memories.cpp -o test_memories
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_memories.cpp -o test_memories
           ./test_memories resources/memories-builtin.csv resources/memories-builtin-old.csv
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_pskreporter.cpp -o test_pskreporter
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_pskreporter.cpp -o test_pskreporter
           ./test_pskreporter
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_gridtracker.cpp -o test_gridtracker
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_gridtracker.cpp -o test_gridtracker
           ./test_gridtracker
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_inputlevel.cpp -o test_inputlevel
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_inputlevel.cpp -o test_inputlevel
           ./test_inputlevel
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_stanagegg.cpp engine/rttycore.cpp -o test_stanagegg
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_stanagegg.cpp engine/rttycore.cpp -o test_stanagegg
           ./test_stanagegg
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_upload.cpp -o test_upload
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_upload.cpp -o test_upload
           ./test_upload
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_lookup.cpp -o test_lookup
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_lookup.cpp -o test_lookup
           ./test_lookup
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_mt63.cpp engine/mt63core.cpp engine/mt63/dsp.cxx engine/mt63/mt63base.cxx engine/oliviacore.cpp engine/pskcore.cpp -o test_mt63
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_mt63.cpp engine/mt63core.cpp engine/mt63/dsp.cxx engine/mt63/mt63base.cxx engine/oliviacore.cpp engine/pskcore.cpp -o test_mt63
           ./test_mt63
-          g++ -std=c++17 -O2 -Wall -Iengine tests/test_rsid.cpp engine/rsidcore.cpp engine/spectrum.cpp engine/pskcore.cpp -o test_rsid
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_rsid.cpp engine/rsidcore.cpp engine/spectrum.cpp engine/pskcore.cpp -o test_rsid
           ./test_rsid
-          g++ -std=c++17 -O2 -Iengine tests/test_wspr.cpp engine/wsprcore.cpp engine/wsprd/fano.cpp engine/wsprd/nhash.cpp engine/wsprd/tab.cpp engine/wsprd/wsprd.cpp engine/wsprd/wsprd_utils.cpp engine/wsprd/wsprsim_utils.cpp -o test_wspr
+          g++ -fsigned-char -std=c++17 -O2 -Iengine tests/test_wspr.cpp engine/wsprcore.cpp engine/wsprd/fano.cpp engine/wsprd/nhash.cpp engine/wsprd/tab.cpp engine/wsprd/wsprd.cpp engine/wsprd/wsprd_utils.cpp engine/wsprd/wsprsim_utils.cpp -o test_wspr
           ./test_wspr
       - name: Build app
         run: |
@@ -134,62 +143,44 @@ jobs:
           ./test_e2e --screens ../screens
       - uses: actions/upload-artifact@v4
         with:
-          name: screens-linux
+          name: screens-linux-${{ matrix.arch }}
           path: screens/*.png
-      - name: AppImage
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: '1'   # no FUSE on the runner
-          NO_STRIP: '1'
+      - name: Packages (AppImage and .deb)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 file
-          ver=$(sed -n 's/^VERSION = //p' wfview-tci-digi.pro | tr -d '[:space:]')
-          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-          wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          sudo apt-get install -y libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 file dpkg-dev xvfb
+          for t in linuxdeploy linuxdeploy-plugin-qt; do
+            wget -q "https://github.com/linuxdeploy/$t/releases/download/continuous/$t-${{ matrix.arch }}.AppImage"
+          done
           chmod +x linuxdeploy-*.AppImage
           export QMAKE=$(command -v qmake)
           export LD_LIBRARY_PATH="$QT_ROOT_DIR/lib:$LD_LIBRARY_PATH"
-          export LINUXDEPLOY_OUTPUT_VERSION="$ver"
-          mkdir -p AppDir/usr/share/doc/wfview-tci-digi
-          cp README.md LICENSE THIRD-PARTY-NOTICES.txt resources/sounds/LICENSE-Kokoro.txt AppDir/usr/share/doc/wfview-tci-digi/
-          # The FT8/FT4 library goes in usr/lib with what it needs (libgfortran, libfftw3f).
-          ./linuxdeploy-x86_64.AppImage --appdir AppDir \
-            --executable build/wfview-tci-digi \
-            --library ftx/libftx.so --library ftx/libftx_tx.so \
-            --desktop-file dist/linux/wfview-tci-digi.desktop \
-            --icon-file icons/wfview-tci-digi.png \
-            --plugin qt --output appimage
-          out="wfview-tci-digi-$ver-x86_64.AppImage"
-          for f in ./*-x86_64.AppImage; do
-            case "$f" in ./linuxdeploy*|"./$out") ;; *) mv "$f" "$out" ;; esac
+          ver=$(sed -n 's/^VERSION = //p' wfview-tci-digi.pro | tr -d '[:space:]')
+          echo "VER=$ver" >> "$GITHUB_ENV"
+          packaging/linux/build-appdir.sh "$PWD/build" "$PWD/ftx" "$ver" ${{ matrix.arch }} packages
+          unset LD_LIBRARY_PATH
+          packaging/linux/build-deb.sh AppDir "$ver" ${{ matrix.deb }} packages
+      - name: Try the AppImage
+        env:
+          LD_LIBRARY_PATH: ''
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: packaging/linux/check-program.sh "$PWD/packages/wfview-tci-digi-$VER-${{ matrix.arch }}.AppImage" "$VER"
+      - name: Install and try the .deb (Ubuntu 22.04, Ubuntu 24.04, Debian 12)
+        run: |
+          for image in ubuntu:22.04 ubuntu:24.04 debian:12; do
+            echo "== $image"
+            docker run --rm -v "$PWD:/w:ro" -e VER="$VER" -e DEB=${{ matrix.deb }} "$image" bash -ec '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -q >/dev/null
+              apt-get install -y -q "/w/packages/wfview-tci-digi_${VER}_$DEB.deb" xvfb xauth >/dev/null
+              /w/packaging/linux/check-program.sh wfview-tci-digi "$VER"
+              apt-get remove -y -q wfview-tci-digi >/dev/null
+              test ! -e /usr/lib/wfview-tci-digi'
           done
-          ls -l "$out"
-          # Checks: nothing missing in the bundled app and the X11 platform plugin, and the app starts.
-          if LD_LIBRARY_PATH=AppDir/usr/lib ldd AppDir/usr/bin/wfview-tci-digi AppDir/usr/plugins/platforms/libqxcb.so AppDir/usr/lib/libftx.so AppDir/usr/lib/libftx_tx.so | grep "not found"; then
-            echo "missing libraries in the AppImage"; exit 1
-          fi
-          QT_QPA_PLATFORM=offscreen timeout 30 ./"$out" --version
-          # The copyright notice WSJT-X requires must be in the program.
-          QT_QPA_PLATFORM=offscreen timeout 30 ./"$out" --licenses > licenses.txt
-          grep -q "look-and-feel of WSJT-X" licenses.txt || { echo "WSJT-X notice missing from the build"; exit 1; }
-          # The translations are built into the program (lrelease + embed_translations).
-          QT_QPA_PLATFORM=offscreen timeout 30 ./"$out" --list-languages | tee languages.txt
-          for ts in translations/wfview_tci_digi_*.ts; do
-            code=$(basename "$ts" .ts); code=${code#wfview_tci_digi_}
-            grep -q "^$code " languages.txt || { echo "Translation $code missing from the build"; exit 1; }
-          done
-          echo "APPIMAGE=$out" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
-          name: wfview-tci-digi-linux-x86_64
-          path: ${{ env.APPIMAGE }}
-      - name: Attach the AppImage to the release
-        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v'))
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="$GITHUB_REF_NAME"
-          gh release upload "$tag" "$APPIMAGE" --clobber -R "$GITHUB_REPOSITORY"
+          name: package-linux-${{ matrix.arch }}
+          path: packages/*
+          if-no-files-found: error
 
   windows:
     runs-on: windows-2022
@@ -229,7 +220,7 @@ jobs:
           windeployqt --release --no-translations release\test_e2e.exe
           copy ..\ftx\*.dll release\
           release\test_e2e.exe
-      - name: Package
+      - name: Packages (zip and installer)
         shell: pwsh
         run: |
           $ver = (Select-String -Path wfview-tci-digi.pro -Pattern '^VERSION = (.+)$').Matches[0].Groups[1].Value.Trim()
@@ -240,26 +231,24 @@ jobs:
           # Qt's own texts (Yes / No ...) for each translation; add a language here when a
           # new catalog is added to TRANSLATIONS.
           windeployqt --release --translations "cs,da,de,es,fi,fr,hu,it,ja,ko,nl,pl,pt_BR,ru,tr,uk,zh_CN" --no-system-d3d-compiler --no-opengl-sw "$out\wfview-tci-digi.exe"
-          # The translations are built into the program (lrelease + embed_translations).
-          $p = Start-Process -FilePath "$out\wfview-tci-digi.exe" -ArgumentList "--list-languages" -Wait -PassThru -NoNewWindow -RedirectStandardOutput languages.txt
-          Get-Content languages.txt
-          foreach ($ts in Get-ChildItem translations\wfview_tci_digi_*.ts) {
-            $code = $ts.BaseName -replace '^wfview_tci_digi_', ''
-            if (-not (Select-String -Path languages.txt -Pattern "^$code " -Quiet)) { throw "Translation $code missing from the build" }
-          }
-          # The copyright notice WSJT-X requires must be in the program.
-          Start-Process -FilePath "$out\wfview-tci-digi.exe" -ArgumentList "--licenses" -Wait -NoNewWindow -RedirectStandardOutput licenses.txt
-          if (-not (Select-String -Path licenses.txt -SimpleMatch "look-and-feel of WSJT-X" -Quiet)) { throw "WSJT-X notice missing from the build" }
           Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.txt, resources\sounds\LICENSE-Kokoro.txt $out\
-          Compress-Archive -Path "$out\*" -DestinationPath "$out.zip"
-          "ZIP=$out.zip" | Out-File -FilePath $env:GITHUB_ENV -Append
+          # Microsoft's C++ runtime: windeployqt normally puts it there.
+          if (-not (Test-Path "$out\vc_redist.x64.exe")) {
+            Get-ChildItem "$env:VCINSTALLDIR\Redist\MSVC" -Recurse -Filter vc_redist.x64.exe | Sort-Object FullName | Select-Object -Last 1 | Copy-Item -Destination $out
+          }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          # Zip and installer; then unzips one, installs the other, starts and uninstalls it.
+          packaging\windows\Package-Windows.ps1 -AppDir $out -Version $ver -OutDir packages -TestInstall
       - uses: actions/upload-artifact@v4
         with:
-          name: wfview-tci-digi-win64
-          path: ${{ env.ZIP }}
+          name: package-windows
+          path: packages/*
+          if-no-files-found: error
 
   macos:
-    runs-on: macos-latest
+    # Not released (built from source by its users); keeps the source building on a Mac.
+    # macOS 15 / Xcode 16: Qt 6.8.1 does not build with the macOS 26 SDK.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
@@ -275,6 +264,27 @@ jobs:
       - name: Build app
         run: |
           mkdir build && cd build
-          qmake ../wfview-tci-digi.pro CONFIG+=release
+          # Qt 6.8.1 uses __yield without including its header; newer compilers refuse that.
+          qmake ../wfview-tci-digi.pro CONFIG+=release "QMAKE_CXXFLAGS+=-include arm_acle.h"
           make -j4
           cp ../ftx/*.dylib wfview-tci-digi.app/Contents/MacOS/ 2>/dev/null || cp ../ftx/*.dylib .
+
+  release:
+    # Only for a version tag, and only when every build above passed.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [ linux, windows, macos ]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: packages
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: packaging/publish-release.sh "$TAG" packages
