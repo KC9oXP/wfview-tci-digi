@@ -18,16 +18,17 @@ env:
 
 jobs:
   linux:
-    # Ubuntu 22.04 (glibc 2.35) so the packages also run on older distributions.
+    # The oldest Ubuntu that Qt's own files run on, so the packages work on as many systems as
+    # possible: 22.04 (glibc 2.35) for x86-64, 24.04 (glibc 2.39) for ARM64.
     name: linux (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86_64,  deb: amd64, runner: ubuntu-22.04,     qt: linux_gcc_64 }
-          # 64-bit ARM: Raspberry Pi 4 / 5 with a 64-bit system.
-          - { arch: aarch64, deb: arm64, runner: ubuntu-22.04-arm, qt: linux_gcc_arm64 }
+          - { arch: x86_64,  deb: amd64, runner: ubuntu-22.04,     qt: linux_gcc_64,    try: 'ubuntu:22.04 ubuntu:24.04 debian:12 debian:13' }
+          # 64-bit ARM: Raspberry Pi 4 / 5 with 64-bit Raspberry Pi OS 13 (Debian 13).
+          - { arch: aarch64, deb: arm64, runner: ubuntu-24.04-arm, qt: linux_gcc_arm64, try: 'ubuntu:24.04 debian:13' }
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
@@ -164,9 +165,9 @@ jobs:
           LD_LIBRARY_PATH: ''
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: packaging/linux/check-program.sh "$PWD/packages/wfview-tci-digi-$VER-${{ matrix.arch }}.AppImage" "$VER"
-      - name: Install and try the .deb (Ubuntu 22.04, Ubuntu 24.04, Debian 12)
+      - name: Install and try the .deb (Ubuntu and Debian versions it is for)
         run: |
-          for image in ubuntu:22.04 ubuntu:24.04 debian:12; do
+          for image in ${{ matrix.try }}; do
             echo "== $image"
             docker run --rm -v "$PWD:/w:ro" -e VER="$VER" -e DEB=${{ matrix.deb }} "$image" bash -ec '
               export DEBIAN_FRONTEND=noninteractive

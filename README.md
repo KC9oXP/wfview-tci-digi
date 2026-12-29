@@ -97,7 +97,7 @@ above v2.25 (GitHub's "Latest" label still points at the v2 line, so look past i
 | Windows, portable | `...-win64.zip` | Unzip anywhere, run `wfview-tci-digi.exe`. If a DLL is missing, run `vc_redist.x64.exe` from the same folder first. |
 | Debian 12, Ubuntu 22.04, Mint 21 or newer | `..._amd64.deb` | `sudo apt install ./wfview-tci-digi_*_amd64.deb` |
 | Other Linux (x86-64) | `...-x86_64.AppImage` | `chmod +x` it, then run it. |
-| Raspberry Pi 4 / 5, other ARM64 Linux (64-bit system) | `..._arm64.deb` or `...-aarch64.AppImage` | As above. |
+| ARM64: Raspberry Pi 4 / 5 with 64-bit Raspberry Pi OS 13 (Trixie), Debian 13, Ubuntu 24.04 or newer | `..._arm64.deb` or `...-aarch64.AppImage` | As above. |
 | macOS | | Build from source (see [Building](#building)). |
 
 The packages are not code signed, so Windows may show "Windows protected your PC": *More info*, then

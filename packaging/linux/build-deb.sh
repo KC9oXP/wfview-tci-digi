@@ -6,7 +6,7 @@
 # The program needs a newer Qt than Ubuntu 22.04 and Debian 12 have, so the package carries
 # its own under /usr/lib/wfview-tci-digi; everything else comes from the system. The list of
 # system packages is worked out from what the bundled files really link to, on the machine
-# that builds (Ubuntu 22.04), so the package installs there and on anything newer.
+# that builds (the oldest supported Ubuntu), so the package installs there and on anything newer.
 set -euo pipefail
 appdir="$1"; ver="$2"; arch="$3"; out="$4"
 name=wfview-tci-digi
