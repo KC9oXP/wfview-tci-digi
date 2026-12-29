@@ -249,7 +249,8 @@ jobs:
   macos:
     # Not released (built from source by its users); keeps the source building on a Mac.
     # macOS 15 / Xcode 16: Qt 6.8.1 does not build with the macOS 26 SDK.
-    runs-on: macos-15
+    # Intel: GitHub is short of Apple silicon machines (jobs are cancelled after 15 minutes).
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
@@ -265,8 +266,7 @@ jobs:
       - name: Build app
         run: |
           mkdir build && cd build
-          # Qt 6.8.1 uses __yield without including its header; newer compilers refuse that.
-          qmake ../wfview-tci-digi.pro CONFIG+=release "QMAKE_CXXFLAGS+=-include arm_acle.h"
+          qmake ../wfview-tci-digi.pro CONFIG+=release
           make -j4
           cp ../ftx/*.dylib wfview-tci-digi.app/Contents/MacOS/ 2>/dev/null || cp ../ftx/*.dylib .
 
