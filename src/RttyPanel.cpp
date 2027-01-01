@@ -1,5 +1,6 @@
 #include "RttyPanel.h"
 
+#include "AutoLogBox.h"
 #include "RadioModes.h"
 #include "RttyEngine.h"
 #include "RxText.h"
@@ -188,6 +189,7 @@ QWidget *RttyPanel::buildTop()
     m_reverse->setToolTip(tr("Swap mark and space (for stations sending inverted)."));
     r1->addWidget(m_reverse);
     left->addLayout(r1);
+    left->addWidget(new AutoLogBox(m_rtty));
 
     // grid: modem settings (two label/field pairs per row; columns stretch evenly)
     auto *g = new QGridLayout();

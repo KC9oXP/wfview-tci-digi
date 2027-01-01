@@ -75,6 +75,8 @@ jobs:
           ./test_hellcolours
           g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_rstparse.cpp -o test_rstparse
           ./test_rstparse
+          g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_signoff.cpp -o test_signoff
+          ./test_signoff
           g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_squelch.cpp engine/pskcore.cpp engine/rttycore.cpp engine/rttytxsource.cpp -o test_squelch
           ./test_squelch
           g++ -fsigned-char -std=c++17 -O2 -Wall -Iengine tests/test_wefax.cpp engine/wefaxcore.cpp -o test_wefax

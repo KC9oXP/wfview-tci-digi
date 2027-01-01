@@ -1,5 +1,6 @@
 #include "Mt63Panel.h"
 
+#include "AutoLogBox.h"
 #include "Mt63Engine.h"
 #include "RxText.h"
 #include "SquelchControl.h"
@@ -105,7 +106,10 @@ QWidget *Mt63Panel::buildTop()
     v->addLayout(r1);
 
     m_stats = new QLabel();
-    v->addWidget(m_stats);
+    auto *r2 = new QHBoxLayout();
+    r2->addWidget(m_stats, 1);
+    r2->addWidget(new AutoLogBox(m_mt));
+    v->addLayout(r2);
     v->addWidget(waterfall(), 1);
     v->addWidget(statusLabel());
 

@@ -84,6 +84,11 @@ public:
     {
         return m_macroTexts;
     }
+    // Auto log: a macro with 73 in it logs the QSO when its transmission ends.
+    bool autoLog() const
+    {
+        return m_autoLog;
+    }
     bool holdTx() const
     {
         return m_holdTx;
@@ -122,6 +127,7 @@ public slots:
     }
     void setMacro(int index, const QString &name, const QString &text);
     void setHoldTx(bool on);
+    void setAutoLog(bool on);
 
     void setConnected(bool ready, bool canTransmit);
     void setRadioTransmitting(bool on);
@@ -143,6 +149,10 @@ signals:
     void statsChanged();
     void statusChanged(QString status);
     void transmittingChanged(bool on);
+    // Auto log is on and a macro with 73 is going out, to this call; then how that
+    // transmission ended (complete: everything was sent, not aborted or cut off).
+    void signoffSent(QString call);
+    void transmissionEnded(bool complete);
     void sendKeyed(); // the radio was keyed for a transmission of this engine
     void textAppended(QString text);
     void transmitRequested(bool on);
@@ -224,6 +234,7 @@ private:
 
     bool m_keyed = false;
     bool m_holdTx = false;
+    bool m_autoLog = false;
     bool m_autoRelease = false;
     bool m_tailQueued = false;
     bool m_radioTx = false;

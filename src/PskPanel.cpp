@@ -1,5 +1,6 @@
 #include "PskPanel.h"
 
+#include "AutoLogBox.h"
 #include "ModemTxBox.h"
 #include "RxText.h"
 #include "SquelchControl.h"
@@ -276,6 +277,7 @@ QWidget *PskPanel::buildTop()
     m_level = new QLabel();
     m_level->setMinimumWidth(QFontMetrics(font()).horizontalAdvance(QStringLiteral("Level -100 dB")) + 4);
     r2->addWidget(m_level);
+    r2->addWidget(new AutoLogBox(m_psk));
     v->addLayout(r2);
 
     v->addWidget(waterfall(), 1);

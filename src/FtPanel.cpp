@@ -390,6 +390,13 @@ QWidget *FtPanel::buildTop()
                     m_settings->setValue(QStringLiteral("FT/Bins"), on);
                 syncMarkers();
             });
+    m_autoLog = new QCheckBox(tr("Auto log"));
+    m_autoLog->setObjectName(QStringLiteral("ftAutoLog"));
+    m_autoLog->setToolTip(tr("On: every finished QSO is logged by itself, without asking (when the first 73 or RR73 "
+                             "goes out). Off: you are asked first.\nThe same setting as \"When a QSO ends\" in "
+                             "Options, which can also turn logging off."));
+    h->addWidget(m_autoLog);
+    connect(m_autoLog, &QCheckBox::toggled, this, [this](bool on) { m_e->setLogMode(on ? 1 : 0); });
     h->addStretch(1);
     m_clock = new QLabel();
     m_clock->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
@@ -399,6 +406,7 @@ QWidget *FtPanel::buildTop()
     h->addWidget(m_clock);
     m_slotBar = new QProgressBar();
     m_slotBar->setTextVisible(false);
+    m_slotBar->setMinimumWidth(30); // gives way first, so the row fits a smaller window
     m_slotBar->setMaximumWidth(160);
     m_slotBar->setMaximumHeight(14);
     m_slotBar->setRange(0, 1000);
@@ -734,7 +742,8 @@ void FtPanel::setWsjtx(WsjtxFiles *files)
 void FtPanel::syncSettings()
 {
     const QSignalBlocker b1(m_mode), b2(m_monitor), b3(m_depth), b4(m_ap), b5(m_txHz), b6(m_rxHz), b7(m_hold),
-        bAa(m_autoAnswer), b8(m_txFirst), b9(m_autoSeq), b10(m_myGrid);
+        bAa(m_autoAnswer), b8(m_txFirst), b9(m_autoSeq), b10(m_myGrid),
+        bAl(m_autoLog);
     m_mode->setCurrentIndex(m_e->mode() == ftx::Mode::FT4 ? 1 : 0);
     m_monitor->setChecked(m_e->decoding());
     m_depth->setCurrentIndex(std::max(0, m_depth->findData(m_e->depth())));
@@ -745,6 +754,7 @@ void FtPanel::syncSettings()
     m_autoAnswer->setChecked(m_e->autoAnswer());
     m_txFirst->setChecked(m_e->txFirst());
     m_autoSeq->setChecked(m_e->autoSeq());
+    m_autoLog->setChecked(m_e->logMode() == 1);
     if (!m_myGrid->hasFocus())
         m_myGrid->setText(m_e->grid());
     if (!m_myCall->hasFocus())

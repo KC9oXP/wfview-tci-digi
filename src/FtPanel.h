@@ -81,6 +81,7 @@ private:
     void syncRange();
     QComboBox *m_wfWidth = nullptr;
     QCheckBox *m_bins = nullptr;
+    QCheckBox *m_autoLog = nullptr;
     int m_filterHigh = 0;
 
     FtEngine *m_e;

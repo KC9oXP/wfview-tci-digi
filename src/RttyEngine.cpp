@@ -2,6 +2,7 @@
 
 #include "RadioModes.h"
 #include "rttytxsource.h"
+#include "signoff.h"
 
 #include <QMetaType>
 #include <QSettings>
@@ -265,6 +266,7 @@ void RttyEngine::loadSettings(QSettings *settings)
     m_sq.load(m_settings);
     m_diddle = m_settings->value(QStringLiteral("Diddle"), m_diddle).toBool();
     m_txLevel = m_settings->value(QStringLiteral("TxLevel"), m_txLevel).toDouble();
+    m_autoLog = m_settings->value(QStringLiteral("AutoLog"), m_autoLog).toBool();
     m_myCall = m_settings->value(QStringLiteral("MyCall"), m_myCall).toString();
     m_easterEgg = m_settings->value(QStringLiteral("Stanag4481Easteregg"), m_easterEgg).toBool();
     const QStringList names = m_settings->value(QStringLiteral("MacroNames")).toStringList();
@@ -674,6 +676,15 @@ void RttyEngine::setRadioTransmitting(bool on)
         m_radioWasTx = true;
 }
 
+void RttyEngine::setAutoLog(bool on)
+{
+    if (m_autoLog == on)
+        return;
+    m_autoLog = on;
+    save("AutoLog", on);
+    emit settingsChanged();
+}
+
 void RttyEngine::setHoldTx(bool on)
 {
     if (m_holdTx == on)
@@ -745,6 +756,7 @@ void RttyEngine::release(const QString &why)
     m_cwIdAfter = false;
     emit transmitRequested(false);
     emit transmittingChanged(false);
+    emit transmissionEnded(why.isEmpty());
     QString tail = QString::fromLatin1(sent.data(), static_cast<int>(sent.size()));
     if (!tail.endsWith(QLatin1Char('\n')))
         tail += QLatin1Char('\n');
@@ -808,6 +820,8 @@ void RttyEngine::sendMacro(int index)
         return;
     }
     send(t);
+    if (m_autoLog && m_keyed && signoff::has73(t.toStdString()))
+        emit signoffSent(m_call);
 }
 
 void RttyEngine::startTx()

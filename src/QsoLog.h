@@ -63,6 +63,11 @@ public slots:
     // transmitting since the last QSO was logged (or Clear).
     void setTxPower(double watts);
     void setRadioTransmitting(bool on);
+    // Auto log on the text modes: a macro with 73 is going out to this call (empty: the call in
+    // the form). The QSO is taken down now, so the next call can be entered meanwhile, and
+    // written when the transmission ends; not if it was aborted or cut off.
+    void beginAutoLog(const QString &call);
+    void endAutoLog(bool complete);
 
 public:
     // Name / QTH / Grid filled from QRZ or HamQTH when a call is entered (blank fields only).
@@ -120,6 +125,10 @@ private slots:
 private:
     void addRow(const Qso &q, bool top);
     bool writeQso(const Qso &q);
+    Qso formQso(); // the QSO as the form has it now
+    bool loggedRecently(const Qso &q) const; // same call, band and mode, minutes ago
+    Qso m_autoQso; // waiting for its 73 to go out (no call: none)
+    QList<Qso> m_recent; // logged since the program started, the last few minutes
     QString defaultRst() const;
     void startLookup();
     void updateMeasured();

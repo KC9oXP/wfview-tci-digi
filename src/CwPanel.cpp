@@ -1,5 +1,6 @@
 #include "CwPanel.h"
 
+#include "AutoLogBox.h"
 #include "CwTxEngine.h"
 #include "ModemTxBox.h"
 #include "RxText.h"
@@ -95,6 +96,7 @@ CwPanel::CwPanel(CwDecoder *decoder, CwTxEngine *tx, QSettings *settings, QWidge
     m_pitch->setSuffix(tr(" Hz"));
     row1->addWidget(m_pitch);
     row1->addStretch(1);
+    row1->addWidget(new AutoLogBox(m_tx));
 
     auto *row2 = new QHBoxLayout();
     m_fixedSpeed = new QCheckBox(tr("Fixed speed"));

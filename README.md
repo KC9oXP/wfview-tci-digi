@@ -452,8 +452,9 @@ One tab for both, laid out like WSJT-X; pick **FT8** (15 s periods, down to abou
   been decoded without that help, or in a second period, within an hour.
 - **Tx watchdog** (*Options*, 6 minutes by default): Enable Tx goes off when the same message has
   been sent that long.
-- **Logging:** when a QSO ends the program asks before logging it (*Options*: or logs it at once,
-  or not at all; *Log QSO* logs by hand). It goes into the QSO log's ADIF file as FT8, or MFSK with
+- **Logging:** when a QSO ends the program asks before logging it. Check *Auto log* (top row, next to
+  *Bins*) and it is logged at once, without asking; *Options: When a QSO ends* is the same setting and can
+  also turn logging off. *Log QSO* logs by hand. It goes into the QSO log's ADIF file as FT8, or MFSK with
   SUBMODE FT4, with the reports, grid and start / end times, and from there to GridTracker, QRZ or
   LoTW as set in *Logging and uploads*. *Clear DX call and grid after logging* is in *Options*.
   The frequency logged is the dial plus your Tx audio frequency, as WSJT-X logs it.
@@ -806,6 +807,12 @@ logged QSO is always written to the ADIF file. Each one can also go, as soon as 
   between QSOs and restarts). Double-click a callsign in any receive pane (or right-click > *Log <call>*) to put it
   in the QSO log's Call box. A call typed into the QSO log's Call box (Enter or leaving the box)
   goes to the Call box of every tab, for `{CALL}` in the macros.
+- *Auto log on 73* (near the top of the CW, RTTY, PSK, Olivia and MT63 tabs, each with its own setting,
+  off at first): sending a macro that has 73 in it logs the QSO when that transmission ends, without
+  asking. The box names the macros that do it, e.g. *Auto log on 73 (F4)*, and follows your own macros.
+  It logs what is in the QSO log's boxes, so check the call and reports before you send 73. Typed text
+  does not log, nor does a transmission that is aborted or cut off, and the same station on the same band
+  and mode is not logged twice within 10 minutes. FT8/FT4 have their own *Auto log* box.
 - *Callsign lookup* (Options > *Callsign lookup (QRZ / HamQTH)...*, off until set up): when a
   call is entered, Name (the full name, first and last), QTH and Grid are filled in from
   QRZ.com (your QRZ username and password, not the logbook API key; without a QRZ XML

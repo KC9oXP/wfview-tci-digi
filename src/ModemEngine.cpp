@@ -1,6 +1,7 @@
 #include "ModemEngine.h"
 
 #include "modemtxsource.h"
+#include "signoff.h"
 
 #include <QSettings>
 #include <algorithm>
@@ -76,6 +77,7 @@ void ModemEngine::loadSettings(QSettings *settings)
     m_settings->beginGroup(m_group);
     m_carrierHz = m_settings->value(QStringLiteral("Carrier"), m_carrierHz).toDouble();
     m_txLevel = m_settings->value(QStringLiteral("TxLevel"), m_txLevel).toDouble();
+    m_autoLog = m_settings->value(QStringLiteral("AutoLog"), m_autoLog).toBool();
     const QStringList names = m_settings->value(QStringLiteral("MacroNames")).toStringList();
     const QStringList texts = m_settings->value(QStringLiteral("MacroTexts")).toStringList();
     // Saved before 0.9.18 with 8 macros: keep them, F9 and F10 start empty.
@@ -242,6 +244,15 @@ void ModemEngine::setMacro(int index, const QString &name, const QString &text)
     emit macrosChanged();
 }
 
+void ModemEngine::setAutoLog(bool on)
+{
+    if (m_autoLog == on)
+        return;
+    m_autoLog = on;
+    save("AutoLog", on);
+    emit settingsChanged();
+}
+
 void ModemEngine::setHoldTx(bool on)
 {
     if (m_holdTx == on)
@@ -342,6 +353,7 @@ void ModemEngine::release(const QString &why)
     m_cwIdAfter = false;
     emit transmitRequested(false);
     emit transmittingChanged(false);
+    emit transmissionEnded(why.isEmpty());
     QString tail = QString::fromLatin1(sent.data(), static_cast<int>(sent.size()));
     if (!tail.endsWith(QLatin1Char('\n')))
         tail += QLatin1Char('\n');
@@ -418,6 +430,8 @@ void ModemEngine::sendMacro(int index)
         return;
     }
     send(t);
+    if (m_autoLog && m_keyed && signoff::has73(t.toStdString()))
+        emit signoffSent(m_call);
 }
 
 void ModemEngine::startTx()

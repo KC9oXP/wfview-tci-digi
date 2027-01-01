@@ -8,7 +8,7 @@ QT += widgets websockets network
 CONFIG += c++17
 CONFIG -= console
 
-VERSION = 1.0.5
+VERSION = 1.0.6
 DEFINES += APP_VERSION=\\\"$$VERSION\\\"
 
 win32 {
@@ -36,6 +36,7 @@ HEADERS += \
     src/RttyEngine.h \
     src/ScopeWidget.h \
     src/CwPanel.h \
+    src/AutoLogBox.h \
     src/RttyPanel.h \
     src/ModemEngine.h \
     src/PskEngine.h \
@@ -117,6 +118,7 @@ HEADERS += \
     engine/lookupcore.h \
     engine/signalreport.h \
     engine/rstparse.h \
+    engine/signoff.h \
     engine/uploadcore.h \
     engine/gridtrackerudp.h \
     engine/inputlevel.h \
@@ -168,6 +170,7 @@ SOURCES += \
     src/RttyEngine.cpp \
     src/ScopeWidget.cpp \
     src/CwPanel.cpp \
+    src/AutoLogBox.cpp \
     src/RttyPanel.cpp \
     src/ModemEngine.cpp \
     src/PskEngine.cpp \

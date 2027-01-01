@@ -2537,6 +2537,16 @@ void MainWindow::wireLogs()
                 log(line);
                 statusBar()->showMessage(line, 6000);
             });
+    // Auto log: a macro with 73 logs the QSO when its transmission ends. Only the tabs with the
+    // check box (AutoLogBox) can turn it on.
+    connect(m_rtty, &RttyEngine::signoffSent, m_qso, &QsoLogDock::beginAutoLog);
+    connect(m_rtty, &RttyEngine::transmissionEnded, m_qso, &QsoLogDock::endAutoLog);
+    for (ModemEngine *e : {static_cast<ModemEngine *>(m_cwTx), static_cast<ModemEngine *>(m_psk),
+                           static_cast<ModemEngine *>(m_olivia), static_cast<ModemEngine *>(m_mt63)})
+    {
+        connect(e, &ModemEngine::signoffSent, m_qso, &QsoLogDock::beginAutoLog);
+        connect(e, &ModemEngine::transmissionEnded, m_qso, &QsoLogDock::endAutoLog);
+    }
     connect(m_psk, &ModemEngine::settingsChanged, this, &MainWindow::updateQsoMode);
     connect(m_olivia, &ModemEngine::settingsChanged, this, &MainWindow::updateQsoMode);
     connect(m_mt63, &ModemEngine::settingsChanged, this, &MainWindow::updateQsoMode);

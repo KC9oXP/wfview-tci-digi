@@ -138,7 +138,7 @@ Copy-Item $FtxDlls (Join-Path $Build "release")
 # ---------------------------------------------------------------- tests
 $TestLog = Join-Path $Root "tests-$Stamp.log"
 function Want([string]$name) { return $AllTests -or ($Tests -contains $name) }
-$AllTestNames = @("alerts", "ftxqso", "ftxclock", "workedb4", "ftengine", "txstall", "protocol", "cw", "psk", "pskmulti", "hell", "cwtx", "sstv", "sstvboxes", "hellcolours", "rstparse", "squelch", "wefax", "navtex", "olivia", "wwv", "version", "txlevel", "autolevel", "freqdigits", "memories", "pskreporter", "gridtracker", "inputlevel", "stanagegg", "upload", "lookup", "rsid", "mt63", "wspr", "e2e")
+$AllTestNames = @("alerts", "ftxqso", "ftxclock", "workedb4", "ftengine", "txstall", "protocol", "cw", "psk", "pskmulti", "hell", "cwtx", "sstv", "sstvboxes", "hellcolours", "rstparse", "signoff", "squelch", "wefax", "navtex", "olivia", "wwv", "version", "txlevel", "autolevel", "freqdigits", "memories", "pskreporter", "gridtracker", "inputlevel", "stanagegg", "upload", "lookup", "rsid", "mt63", "wspr", "e2e")
 if (-not $NoTests) {
     Say "Tests"
     if ($AllTests) { Write-Host "  running all tests" }
@@ -161,6 +161,7 @@ if (-not $NoTests) {
     if (Want "sstvboxes") { Run-Tool "cl.exe" ($flags + $inc + @((Join-Path $Src "tests\test_sstvboxes.cpp"), "/Fe:test_sstvboxes.exe")) "cl test_sstvboxes" }
     if (Want "hellcolours") { Run-Tool "cl.exe" ($flags + $inc + @((Join-Path $Src "tests\test_hellcolours.cpp"), "/Fe:test_hellcolours.exe")) "cl test_hellcolours" }
     if (Want "rstparse") { Run-Tool "cl.exe" ($flags + $inc + @((Join-Path $Src "tests\test_rstparse.cpp"), "/Fe:test_rstparse.exe")) "cl test_rstparse" }
+    if (Want "signoff") { Run-Tool "cl.exe" ($flags + $inc + @((Join-Path $Src "tests\test_signoff.cpp"), "/Fe:test_signoff.exe")) "cl test_signoff" }
     if (Want "squelch") { Run-Tool "cl.exe" ($flags + $inc + @((Join-Path $Src "tests\test_squelch.cpp"), (Join-Path $Src "engine\pskcore.cpp"), (Join-Path $Src "engine\rttycore.cpp"), (Join-Path $Src "engine\rttytxsource.cpp"), "/Fe:test_squelch.exe")) "cl test_squelch" }
     if (Want "wefax") { Run-Tool "cl.exe" ($flags + $inc + @((Join-Path $Src "tests\test_wefax.cpp"), (Join-Path $Src "engine\wefaxcore.cpp"), "/Fe:test_wefax.exe")) "cl test_wefax" }
     if (Want "navtex") { Run-Tool "cl.exe" ($flags + $inc + @((Join-Path $Src "tests\test_navtex.cpp"), (Join-Path $Src "engine\navtexcore.cpp"), "/Fe:test_navtex.exe")) "cl test_navtex" }

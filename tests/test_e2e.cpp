@@ -4147,6 +4147,152 @@ static void runAbout()
     CHECK(shown);
 }
 
+// 1.0.6: Auto log. On the text modes a macro with 73 logs the QSO when its transmission ends;
+// on FT8 / FT4 the box is the Options setting "When a QSO ends".
+template<class E>
+static void autoLogOn(MainWindow &w, E *e, const QString &tab, const QString &adifMode, bool full = true)
+{
+    std::printf("  -- %s\n", qPrintable(tab));
+    auto *dock = w.findChild<QsoLogDock *>();
+    auto *tabs = w.findChild<QTabWidget *>();
+    for (int i = 0; i < tabs->count(); ++i)
+        if (tabs->tabText(i) == tab)
+            tabs->setCurrentIndex(i);
+    auto *box = tabs->currentWidget()->findChild<QCheckBox *>(QStringLiteral("autoLog"));
+    CHECK(tabs->tabText(tabs->currentIndex()) == tab && box && box->isVisible());
+    if (!box)
+        return;
+    const auto count = [&](const QString &call)
+    {
+        QFile f(dock->logPath());
+        f.open(QIODevice::ReadOnly);
+        int n = 0;
+        for (const Qso &q : Adif::parse(QString::fromUtf8(f.readAll())))
+            n += q.call == call && q.mode == adifMode ? 1 : 0;
+        return n;
+    };
+    const auto sent = [&]() { return waitFor([&] { return !e->transmitting(); }, 60000); };
+    CHECK(!box->isChecked()); // off until you turn it on
+    CHECK(box->text().contains(QStringLiteral("(F4)")) && box->toolTip().contains(QStringLiteral("F4 TU 73")));
+    e->setMacro(1, QStringLiteral("Report"), QStringLiteral("{CALL} 5"));
+    e->setMacro(3, QStringLiteral("End"), QStringLiteral("TU 73"));
+    e->setMacro(8, QStringLiteral("Bye"), QStringLiteral("73 {CALL}"));
+    CHECK(box->text().contains(QStringLiteral("(F4, F9)")));
+
+    if (full)
+    {
+        e->setCall(QStringLiteral("W1OFF"));
+        e->sendMacro(3);
+        CHECK(e->transmitting() && sent());
+        CHECK(count(QStringLiteral("W1OFF")) == 0);
+    }
+
+    box->click();
+    CHECK(e->autoLog());
+    e->setCall(QStringLiteral("W1AW"));
+    if (full)
+    {
+        e->sendMacro(1); // no 73
+        CHECK(sent());
+        CHECK(count(QStringLiteral("W1AW")) == 0);
+    }
+    e->sendMacro(3);
+    CHECK(e->transmitting() && count(QStringLiteral("W1AW")) == 0); // not before it has gone out
+    CHECK(sent());
+    CHECK(count(QStringLiteral("W1AW")) == 1);
+    if (!full) // the slow modes: the same code from here on
+        return;
+    e->sendMacro(3); // once more: the same QSO
+    CHECK(sent());
+    CHECK(count(QStringLiteral("W1AW")) == 1);
+
+    // stopped: not logged
+    e->setCall(QStringLiteral("K2BAD"));
+    e->sendMacro(3);
+    e->abortTx();
+    CHECK(count(QStringLiteral("K2BAD")) == 0);
+    // typed text does not log
+    e->send(QStringLiteral("73"));
+    CHECK(sent());
+    CHECK(count(QStringLiteral("K2BAD")) == 0);
+    // the next call entered while the 73 is still going out
+    e->setCall(QStringLiteral("K3ONE"));
+    e->sendMacro(8);
+    e->setCall(QStringLiteral("K4TWO"));
+    CHECK(sent());
+    CHECK(count(QStringLiteral("K3ONE")) == 1 && count(QStringLiteral("K4TWO")) == 0);
+    CHECK(e->call() == QStringLiteral("K4TWO"));
+    // logged by hand while its 73 goes out: once
+    e->sendMacro(3);
+    dock->findChild<QPushButton *>(QStringLiteral("qsoLogButton"))->click();
+    CHECK(sent());
+    CHECK(count(QStringLiteral("K4TWO")) == 1);
+    // no macro with 73: the box says so
+    e->setMacro(3, QStringLiteral("End"), QStringLiteral("TU"));
+    e->setMacro(8, QStringLiteral("Bye"), QStringLiteral("QSY 14073"));
+    CHECK(box->text().contains(QStringLiteral("no macro")));
+    e->setMacro(3, QStringLiteral("TU 73"), QStringLiteral("{CALL} TU 73 DE {MYCALL} SK"));
+}
+
+static void runAutoLog()
+{
+    std::printf("\n=== 1.0.6: Auto log ===\n");
+    MockTciServer server;
+    server.listen();
+    QTemporaryDir tmp;
+    QSettings settings(tmp.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("TCI/Port"), server.port());
+    settings.setValue(QStringLiteral("TCI/ConnectOnStart"), true);
+    settings.setValue(QStringLiteral("Station/MyCall"), QStringLiteral("KC9OXP"));
+    settings.setValue(QStringLiteral("Paths/Data"), tmp.filePath(QStringLiteral("data")));
+    settings.setValue(QStringLiteral("WSJTX/FirstRunDone"), true);
+    {
+        MainWindow w(&settings);
+        w.show();
+        auto *client = w.findChild<TciClient *>();
+        CHECK(waitFor([&] { return client->isReady(); }, 5000));
+        pump(500);
+        autoLogOn(w, w.findChild<CwTxEngine *>(), QStringLiteral("CW"), QStringLiteral("CW"));
+        autoLogOn(w, w.findChild<RttyEngine *>(), QStringLiteral("RTTY"), QStringLiteral("RTTY"));
+        autoLogOn(w, w.findChild<PskEngine *>(), QStringLiteral("PSK"), QStringLiteral("PSK"));
+        autoLogOn(w, w.findChild<OliviaEngine *>(), QStringLiteral("Olivia"), QStringLiteral("OLIVIA"), false);
+        autoLogOn(w, w.findChild<Mt63Engine *>(), QStringLiteral("MT63"), QStringLiteral("MT63"), false);
+        int boxes = 0;
+        for (QCheckBox *b : w.findChildren<QCheckBox *>(QStringLiteral("autoLog")))
+            boxes += b ? 1 : 0;
+        CHECK(boxes == 5); // not on Hell, SSTV, AMTOR ...
+
+        // FT8 / FT4: the box and Options are one setting
+        auto *ft = w.findChild<FtEngine *>();
+        auto *box = w.findChild<QCheckBox *>(QStringLiteral("ftAutoLog"));
+        CHECK(ft && box);
+        if (!ft || !box)
+            return;
+        auto *tabs = w.findChild<QTabWidget *>();
+        tabs->setCurrentWidget(w.findChild<FtPanel *>());
+        CHECK(ft->logMode() == 0 && !box->isChecked());
+        ft->setLogMode(2);
+        CHECK(!box->isChecked() && ft->logMode() == 2); // "Don't log" stays
+        ft->setLogMode(1);
+        CHECK(box->isChecked());
+        box->click();
+        CHECK(ft->logMode() == 0);
+        box->click();
+        CHECK(ft->logMode() == 1);
+        std::printf("  FT tab: least width %d\n", w.findChild<FtPanel *>()->minimumSizeHint().width());
+        if (g_alertShots.size())
+            for (int i : {0, 1, 2, 4, 5, 8})
+            {
+                tabs->setCurrentIndex(i);
+                pump(200);
+                w.grab().save(QDir(g_alertShots).filePath(QStringLiteral("autolog-%1.png").arg(i)));
+            }
+    }
+    MainWindow again(&settings); // kept for the next start
+    CHECK(again.findChild<FtEngine *>()->logMode() == 1 && again.findChild<PskEngine *>()->autoLog()
+          && again.findChild<RttyEngine *>()->autoLog());
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -4199,6 +4345,12 @@ int main(int argc, char *argv[])
         std::printf(g_fail ? "\nFAILED: %d\n" : "\nALL PASSED\n", g_fail);
         return g_fail ? 1 : 0;
     }
+    if (args.contains(QStringLiteral("--autolog"))) // only this part
+    {
+        runAutoLog();
+        std::printf(g_fail ? "\nFAILED: %d\n" : "\nALL PASSED\n", g_fail);
+        return g_fail ? 1 : 0;
+    }
     const bool onlyNew = args.contains(QStringLiteral("--new"));
     if (!onlyNew)
     {
@@ -4221,6 +4373,7 @@ int main(int argc, char *argv[])
     runFtDataMode();
     runFtLogPresetsBins();
     runQsoPower();
+    runAutoLog();
     runSoundAlerts();
     runSstvRedecode();
     runWwv();

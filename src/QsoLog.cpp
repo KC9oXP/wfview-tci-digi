@@ -27,6 +27,8 @@
 
 namespace
 {
+constexpr int kAutoLogAgainSec = 10 * 60; // Auto log: the same station again counts as the same QSO
+
 QString field(const char *name, const QString &v)
 {
     if (v.isEmpty())
@@ -615,6 +617,14 @@ void QsoLogDock::logQso()
         m_info->setText(tr("Enter the other station's call first."));
         return;
     }
+    m_autoQso = Qso(); // logged by hand while its 73 goes out: not again
+    if (writeQso(formQso()))
+        clearForm();
+}
+
+Qso QsoLogDock::formQso()
+{
+    const QString call = m_call->text().trimmed().toUpper();
     Qso q;
     q.off = QDateTime::currentDateTimeUtc();
     q.on = m_start.isValid() ? m_start : q.off;
@@ -657,7 +667,72 @@ void QsoLogDock::logQso()
     q.myCall = m_myCall;
     q.myGrid = m_myGrid->text().trimmed();
     q.txPwr = powerText();
-    if (writeQso(q))
+    return q;
+}
+
+bool QsoLogDock::loggedRecently(const Qso &q) const
+{
+    for (const Qso &r : m_recent)
+        if (r.call.compare(q.call, Qt::CaseInsensitive) == 0 && r.mode == q.mode
+            && Adif::band(r.freqHz) == Adif::band(q.freqHz)
+            && r.off.secsTo(QDateTime::currentDateTimeUtc()) < kAutoLogAgainSec)
+            return true;
+    return false;
+}
+
+void QsoLogDock::beginAutoLog(const QString &call)
+{
+    m_autoQso = Qso();
+    const auto skip = [this](const QString &why)
+    {
+        m_info->setText(why);
+        emit logged(why);
+    };
+    const QString want = call.trimmed().toUpper();
+    const QString have = m_call->text().trimmed().toUpper();
+    if (want.isEmpty() && have.isEmpty())
+    {
+        skip(tr("Auto log: no call in the QSO log, nothing logged."));
+        return;
+    }
+    Qso q;
+    q.call = want.isEmpty() ? have : want;
+    q.mode = m_mode;
+    q.freqHz = m_hz;
+    if (loggedRecently(q))
+    {
+        skip(tr("Auto log: %1 is in the log already, not logged again.").arg(q.call));
+        return;
+    }
+    if (have.isEmpty())
+        setCall(want);
+    else if (!want.isEmpty() && have != want)
+    {
+        skip(tr("Auto log: 73 went to %1 but the QSO log has %2. Not logged.").arg(want, have));
+        return;
+    }
+    m_autoQso = formQso();
+}
+
+void QsoLogDock::endAutoLog(bool complete)
+{
+    if (m_autoQso.call.isEmpty())
+        return;
+    Qso q = m_autoQso;
+    m_autoQso = Qso();
+    if (!complete)
+    {
+        const QString why = tr("Auto log: the 73 to %1 was not sent in full, not logged.").arg(q.call);
+        m_info->setText(why);
+        emit logged(why);
+        return;
+    }
+    const bool same = m_call->text().trimmed().compare(q.call, Qt::CaseInsensitive) == 0;
+    if (same && m_mode == q.mode && m_hz == q.freqHz)
+        q = formQso(); // with anything typed while the 73 went out
+    q.off = QDateTime::currentDateTimeUtc();
+    q.txPwr = powerText();
+    if (writeQso(q) && same)
         clearForm();
 }
 
@@ -675,6 +750,9 @@ bool QsoLogDock::writeQso(const Qso &q)
     f.write(Adif::record(q).toUtf8());
     f.close();
     addRow(q, true);
+    m_recent << q;
+    while (m_recent.first().off.secsTo(QDateTime::currentDateTimeUtc()) >= kAutoLogAgainSec && m_recent.size() > 1)
+        m_recent.removeFirst();
     emit logged(tr("Logged %1 %2 %3").arg(q.call, q.submode.isEmpty() ? q.mode : q.submode, Adif::band(q.freqHz)));
     emit qsoLogged(q);
     resetPowerAverage(); // the next QSO's average starts now
