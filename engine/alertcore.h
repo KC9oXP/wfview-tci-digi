@@ -24,7 +24,8 @@ enum Event
     Watched, // a call on the watch list was heard
     PictureStart, // SSTV
     PictureDone,
-    Logged, // QSO logged
+    Logged, // QSO logged by you: Log QSO, or Yes to the question after an FT8 / FT4 QSO
+    AutoLogged, // QSO logged by Auto log, without asking
     TxStopped, // FT8 / FT4 stopped transmitting on its own (watchdog)
     NoPower, // TX output alarm
     LinkLost, // connection to wfview lost
@@ -36,7 +37,7 @@ enum Event
 
 inline bool hasMorse(Event e)
 {
-    return e == Calling || e == Watched || e == PictureDone || e == Logged;
+    return e == Calling || e == Watched || e == PictureDone || e == Logged || e == AutoLogged;
 }
 // Goes ahead of what is waiting.
 inline bool urgent(Event e)
@@ -47,7 +48,7 @@ inline bool urgent(Event e)
 // to it starts going out, and would be told a period late.
 inline bool waitsForTx(Event e)
 {
-    return e == PictureStart || e == PictureDone || e == Logged || e == TxStopped;
+    return e == PictureStart || e == PictureDone || e == Logged || e == AutoLogged || e == TxStopped;
 }
 
 struct Hit
@@ -305,6 +306,7 @@ inline std::vector<std::string> clips(Event e, const std::string &call, bool spe
     case PictureDone:
         return {"picture_received"};
     case Logged:
+    case AutoLogged:
         return {"qso_logged"};
     case TxStopped:
         return {"transmit_stopped"};
@@ -337,6 +339,7 @@ inline std::string chime(Event e)
     case PictureDone:
         return "picture_received";
     case Logged:
+    case AutoLogged:
         return "qso_logged";
     case CautionSwr:
     case HighAlc:
@@ -355,7 +358,7 @@ inline std::string morseText(Event e, const std::string &call, const std::string
         return callspot::upper(call);
     if (e == PictureDone)
         return "PIC";
-    if (e == Logged)
+    if (e == Logged || e == AutoLogged)
         return "TU";
     return std::string();
 }

@@ -42,7 +42,7 @@ constexpr qint64 kStaleMs = 120000; // an alert held longer than this by a trans
 constexpr double kPi = 3.14159265358979323846;
 
 const char *const kEventKeys[alerts::EventCount]
-    = {"Calling", "Watched", "PictureStart", "PictureDone", "Logged", "TxStopped", "NoPower", "LinkLost", "CautionSwr", "HighSwr", "HighAlc"};
+    = {"Calling", "Watched", "PictureStart", "PictureDone", "Logged", "AutoLogged", "TxStopped", "NoPower", "LinkLost", "CautionSwr", "HighSwr", "HighAlc"};
 
 // The samples of one of the built-in clips (24 kHz, 16-bit, mono WAV).
 QByteArray clip(const QString &name)
@@ -112,6 +112,8 @@ QString titleOf(Event e)
         return SoundAlerts::tr("SSTV picture received");
     case alerts::Logged:
         return SoundAlerts::tr("QSO logged");
+    case alerts::AutoLogged:
+        return SoundAlerts::tr("QSO logged by Auto log");
     case alerts::TxStopped:
         return SoundAlerts::tr("FT8/FT4 transmit stopped by the watchdog");
     case alerts::NoPower:
@@ -127,6 +129,15 @@ QString titleOf(Event e)
     case alerts::EventCount:
         break;
     }
+    return QString();
+}
+
+QString tipOf(Event e)
+{
+    if (e == alerts::Logged)
+        return SoundAlerts::tr("A QSO you log yourself: Log QSO, or Yes when FT8/FT4 asks.");
+    if (e == alerts::AutoLogged)
+        return SoundAlerts::tr("A QSO logged without asking: Auto log on FT8/FT4, Auto log on 73 on the other tabs.");
     return QString();
 }
 
@@ -184,6 +195,13 @@ void AlertConfig::load(QSettings *s)
         rows[e].spell = hasModes(Event(e)) && s->value(QStringLiteral("Spell"), false).toBool();
         const QStringList m = s->value(QStringLiteral("Modes")).toStringList();
         rows[e].modes = QSet<QString>(m.begin(), m.end());
+        // Auto log has had its own row since 1.0.6; until it is set, it sounds as "QSO logged" does.
+        if (e == alerts::AutoLogged && !s->contains(QStringLiteral("Chime")))
+        {
+            rows[e] = rows[alerts::Logged];
+            chimeFile[e] = chimeFile[alerts::Logged];
+            voiceFile[e] = voiceFile[alerts::Logged];
+        }
         s->endGroup();
     }
     s->endGroup();
@@ -604,7 +622,11 @@ void SoundAlerts::editSettings(QWidget *parent)
             g->addLayout(t, row, 0);
         }
         else
-            g->addWidget(new QLabel(title), row, 0);
+        {
+            auto *l = new QLabel(title);
+            l->setToolTip(tipOf(e));
+            g->addWidget(l, row, 0);
+        }
         const auto tick = [&](int col, bool on, const char *name, const QString &what)
         {
             auto *b = new QCheckBox();

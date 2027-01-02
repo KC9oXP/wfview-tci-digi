@@ -1534,7 +1534,10 @@ void MainWindow::wireAlerts()
         connect(e, &ModemEngine::settingsChanged, this, [this, e]() { m_alerts->setMyCall(e->myCall()); });
     connect(m_sstv, &SstvEngine::pictureStarting, this, [this]() { m_alerts->trigger(alerts::PictureStart); });
     connect(m_sstv, &SstvEngine::pictureReceived, this, [this]() { m_alerts->trigger(alerts::PictureDone); });
-    connect(m_qso, &QsoLogDock::qsoLogged, this, [this](const Qso &) { m_alerts->trigger(alerts::Logged); });
+    connect(m_qso,
+            &QsoLogDock::qsoLogged,
+            this,
+            [this](const Qso &q) { m_alerts->trigger(q.autoLogged ? alerts::AutoLogged : alerts::Logged); });
     connect(m_ft, &FtEngine::halted, this, [this](const QString &) { m_alerts->trigger(alerts::TxStopped); });
 }
 

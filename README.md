@@ -657,7 +657,7 @@ type and press Enter; Esc cancels.
   transmit, or the radio drops out of transmit (e.g. wfview's PTT timeout).
 - **Sound alerts** (Options > *Sound alerts...*, everything off until ticked): for each alert tick a
   chime, a voice and / or Morse (played in that order): someone is calling you, a call you are watching
-  for, SSTV picture starting / received, QSO logged, FT8/FT4 transmit stopped by the watchdog, no output
+  for, SSTV picture starting / received, QSO logged (by you), QSO logged by Auto log, FT8/FT4 transmit stopped by the watchdog, no output
   power (needs the TX output alarm), SWR caution, high SWR and high ALC (above the *ALC warning...* limit), each with a choice of the normal voice, an Airbus style or a Boeing style callout, connection to wfview lost. The two call alerts also need the modes
   ticked they are wanted in. The voice (a man or a woman, in English) says "Calling you", or with *Voice says
   the callsign in phonetics* ticked "Whiskey one Alpha Whiskey is calling you". *My own sounds...*
@@ -813,6 +813,7 @@ logged QSO is always written to the ADIF file. Each one can also go, as soon as 
   It logs what is in the QSO log's boxes, so check the call and reports before you send 73. Typed text
   does not log, nor does a transmission that is aborted or cut off, and the same station on the same band
   and mode is not logged twice within 10 minutes. FT8/FT4 have their own *Auto log* box.
+  *Options > Sound alerts...* has a row for it, *QSO logged by Auto log*.
 - *Callsign lookup* (Options > *Callsign lookup (QRZ / HamQTH)...*, off until set up): when a
   call is entered, Name (the full name, first and last), QTH and Grid are filled in from
   QRZ.com (your QRZ username and password, not the logbook API key; without a QRZ XML

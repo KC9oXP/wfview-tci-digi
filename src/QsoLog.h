@@ -28,6 +28,7 @@ struct Qso
     QString txPwr; // watts (ADIF TX_PWR), "" if not known
     qint64 freqHz = 0;
     QString myCall, myGrid;
+    bool autoLogged = false; // by Auto log, without asking (not in the ADIF file)
 };
 
 namespace Adif

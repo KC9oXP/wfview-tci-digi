@@ -3619,6 +3619,9 @@ static void runSoundAlerts()
         emit sstv->pictureStarting();
         emit sstv->pictureReceived();
         emit qso->qsoLogged(Qso());
+        Qso byAuto;
+        byAuto.autoLogged = true;
+        emit qso->qsoLogged(byAuto);
         emit ft->halted(QStringLiteral("test"));
         pump(200);
     };
@@ -3745,7 +3748,7 @@ static void runSoundAlerts()
     // W1AW is on the watch list and calling: one alert.
     CHECK(got.contains(QStringLiteral("0:W1AW")) && !got.contains(QStringLiteral("1:W1AW"))
           && !got.contains(QStringLiteral("0:WL7OU")));
-    for (const char *e : {"2:", "3:", "4:", "5:"})
+    for (const char *e : {"2:", "3:", "4:", "5:", "6:"})
         CHECK(got.contains(QLatin1String(e)));
     got.clear();
     emit rtty->textAppended(QStringLiteral("CQ CQ DE VK9XY VK9XY K "));
@@ -3765,9 +3768,26 @@ static void runSoundAlerts()
     CHECK(got == QStringList{QStringLiteral("0:K7XYZ")});
     got.clear();
     al->trigger(alerts::NoPower);
-    CHECK(got == QStringList{QStringLiteral("6:")});
+    CHECK(got == QStringList{QStringLiteral("7:")});
     CHECK(waitFor([&] { return !client->radioTransmitting() && got.size() == 2; }, 20000));
     CHECK(got.last() == QStringLiteral("4:"));
+
+    // Auto log has its own row; settings from before it had one sound as "QSO logged" did.
+    {
+        QTemporaryDir t;
+        QSettings old(t.filePath(QStringLiteral("old.ini")), QSettings::IniFormat);
+        old.setValue(QStringLiteral("Alerts/Logged/Chime"), true);
+        old.setValue(QStringLiteral("Alerts/Logged/Morse"), true);
+        old.setValue(QStringLiteral("Alerts/Logged/ChimeFile"), QStringLiteral("x.wav"));
+        AlertConfig o;
+        o.load(&old);
+        const AlertConfig::Row &a = o.rows[alerts::AutoLogged];
+        CHECK(a.chime && !a.voice && a.morse && o.chimeFile[alerts::AutoLogged] == QStringLiteral("x.wav"));
+        o.rows[alerts::AutoLogged] = AlertConfig::Row(); // turned off on its own, and it stays off
+        o.save(&old);
+        o.load(&old);
+        CHECK(!o.rows[alerts::AutoLogged].any() && o.rows[alerts::Logged].chime);
+    }
 
     // The sounds: every clip is there, and the volume works.
     AlertConfig r;
@@ -3828,9 +3848,9 @@ static void runSoundAlerts()
         got.clear();
         watch->setAlcLimit(1.4);
         psk->send(QStringLiteral("alc test alc test alc test\n"));
-        CHECK(waitFor([&] { return got.contains(QStringLiteral("10:")); }, 6000));
+        CHECK(waitFor([&] { return got.contains(QStringLiteral("11:")); }, 6000));
         CHECK(waitFor([&] { return !client->radioTransmitting(); }, 20000));
-        CHECK(got.count(QStringLiteral("10:")) == 1);
+        CHECK(got.count(QStringLiteral("11:")) == 1);
         watch->setAlcLimit(limit);
         QTimer::singleShot(300,
                            &w,
@@ -3857,18 +3877,18 @@ static void runSoundAlerts()
         got.clear();
         server.swr = 2.5;
         psk->send(QStringLiteral("swr test swr test swr test\n"));
-        CHECK(waitFor([&] { return got.contains(QStringLiteral("8:")); }, 6000));
+        CHECK(waitFor([&] { return got.contains(QStringLiteral("9:")); }, 6000));
         CHECK(client->radioTransmitting());
         CHECK(waitFor([&] { return !client->radioTransmitting(); }, 20000));
-        CHECK(!got.contains(QStringLiteral("9:")));
+        CHECK(!got.contains(QStringLiteral("10:")));
         // Climbing through both: caution, then high; the stop is off at first, so it goes on.
         got.clear();
         psk->send(QStringLiteral("swr test swr test swr test swr test\n"));
-        CHECK(waitFor([&] { return got.contains(QStringLiteral("8:")); }, 6000));
+        CHECK(waitFor([&] { return got.contains(QStringLiteral("9:")); }, 6000));
         server.swr = 3.8;
-        CHECK(waitFor([&] { return got.contains(QStringLiteral("9:")); }, 4000));
+        CHECK(waitFor([&] { return got.contains(QStringLiteral("10:")); }, 4000));
         pump(300);
-        CHECK(client->radioTransmitting() && got == QStringList({QStringLiteral("8:"), QStringLiteral("9:")}));
+        CHECK(client->radioTransmitting() && got == QStringList({QStringLiteral("9:"), QStringLiteral("10:")}));
         CHECK(waitFor([&] { return !client->radioTransmitting(); }, 20000));
         server.swr = 2.5;
         QTimer::singleShot(300,
@@ -3911,7 +3931,7 @@ static void runSoundAlerts()
         if (box)
             box->close();
         server.swr = 1.1;
-        CHECK(got.last() == QStringLiteral("9:"));
+        CHECK(got.last() == QStringLiteral("10:"));
     }
 
     // Alerts ticked but the switch at the top off: OK asks, and Yes turns them on.
@@ -4103,7 +4123,7 @@ static void runSoundAlerts()
     } // the server is gone
     CHECK(waitFor([&] { return !got.isEmpty(); }, 5000));
     pump(6000); // a failed try to reconnect
-    CHECK(got == QStringList{QStringLiteral("7:")});
+    CHECK(got == QStringList{QStringLiteral("8:")});
 }
 
 // Help > About shows the copyright notice WSJT-X requires, and the notices file holds it too.
@@ -4172,6 +4192,9 @@ static void autoLogOn(MainWindow &w, E *e, const QString &tab, const QString &ad
         return n;
     };
     const auto sent = [&]() { return waitFor([&] { return !e->transmitting(); }, 60000); };
+    int byAuto = 0, byHand = 0;
+    QObject guard;
+    QObject::connect(dock, &QsoLogDock::qsoLogged, &guard, [&](const Qso &q) { ++(q.autoLogged ? byAuto : byHand); });
     CHECK(!box->isChecked()); // off until you turn it on
     CHECK(box->text().contains(QStringLiteral("(F4)")) && box->toolTip().contains(QStringLiteral("F4 TU 73")));
     e->setMacro(1, QStringLiteral("Report"), QStringLiteral("{CALL} 5"));
@@ -4200,6 +4223,7 @@ static void autoLogOn(MainWindow &w, E *e, const QString &tab, const QString &ad
     CHECK(e->transmitting() && count(QStringLiteral("W1AW")) == 0); // not before it has gone out
     CHECK(sent());
     CHECK(count(QStringLiteral("W1AW")) == 1);
+    CHECK(byAuto == 1 && byHand == 0);
     if (!full) // the slow modes: the same code from here on
         return;
     e->sendMacro(3); // once more: the same QSO
@@ -4227,6 +4251,7 @@ static void autoLogOn(MainWindow &w, E *e, const QString &tab, const QString &ad
     dock->findChild<QPushButton *>(QStringLiteral("qsoLogButton"))->click();
     CHECK(sent());
     CHECK(count(QStringLiteral("K4TWO")) == 1);
+    CHECK(byAuto == 2 && byHand == 1);
     // no macro with 73: the box says so
     e->setMacro(3, QStringLiteral("End"), QStringLiteral("TU"));
     e->setMacro(8, QStringLiteral("Bye"), QStringLiteral("QSY 14073"));
@@ -4279,6 +4304,23 @@ static void runAutoLog()
         CHECK(ft->logMode() == 0);
         box->click();
         CHECK(ft->logMode() == 1);
+        // the sound: "QSO logged by Auto log", not "QSO logged"
+        auto *al = w.findChild<SoundAlerts *>();
+        AlertConfig c = al->config();
+        c.on = true;
+        c.rows[alerts::Logged].chime = c.rows[alerts::AutoLogged].voice = true;
+        al->setConfig(c);
+        QList<int> heard;
+        QObject::connect(al, &SoundAlerts::playing, &w, [&heard](int e, const QString &) { heard << e; });
+        emit ft->logRequested(QStringLiteral("K5FT"),
+                              QStringLiteral("EM12"),
+                              QStringLiteral("-05"),
+                              QStringLiteral("-07"),
+                              QDateTime::currentDateTimeUtc(),
+                              QStringLiteral("FT8"),
+                              false);
+        CHECK(waitFor([&] { return !heard.isEmpty(); }, 4000));
+        CHECK(heard == QList<int>{alerts::AutoLogged});
         std::printf("  FT tab: least width %d\n", w.findChild<FtPanel *>()->minimumSizeHint().width());
         if (g_alertShots.size())
             for (int i : {0, 1, 2, 4, 5, 8})
@@ -4339,15 +4381,13 @@ int main(int argc, char *argv[])
         std::printf(g_fail ? "\nFAILED: %d\n" : "\nALL PASSED\n", g_fail);
         return g_fail ? 1 : 0;
     }
-    if (args.contains(QStringLiteral("--alerts"))) // only this part
+    const bool onlyAlerts = args.contains(QStringLiteral("--alerts")), onlyAutoLog = args.contains(QStringLiteral("--autolog"));
+    if (onlyAlerts || onlyAutoLog) // only these parts
     {
-        runSoundAlerts();
-        std::printf(g_fail ? "\nFAILED: %d\n" : "\nALL PASSED\n", g_fail);
-        return g_fail ? 1 : 0;
-    }
-    if (args.contains(QStringLiteral("--autolog"))) // only this part
-    {
-        runAutoLog();
+        if (onlyAlerts)
+            runSoundAlerts();
+        if (onlyAutoLog)
+            runAutoLog();
         std::printf(g_fail ? "\nFAILED: %d\n" : "\nALL PASSED\n", g_fail);
         return g_fail ? 1 : 0;
     }

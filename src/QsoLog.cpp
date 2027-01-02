@@ -730,6 +730,7 @@ void QsoLogDock::endAutoLog(bool complete)
     const bool same = m_call->text().trimmed().compare(q.call, Qt::CaseInsensitive) == 0;
     if (same && m_mode == q.mode && m_hz == q.freqHz)
         q = formQso(); // with anything typed while the 73 went out
+    q.autoLogged = true;
     q.off = QDateTime::currentDateTimeUtc();
     q.txPwr = powerText();
     if (writeQso(q) && same)
@@ -765,6 +766,7 @@ bool QsoLogDock::logExternal(Qso q, bool prompt, QWidget *parent)
     if (q.call.trimmed().isEmpty())
         return false;
     q.call = q.call.trimmed().toUpper();
+    q.autoLogged = !prompt;
     if (!q.off.isValid())
         q.off = QDateTime::currentDateTimeUtc();
     if (!q.on.isValid() || q.on > q.off)
